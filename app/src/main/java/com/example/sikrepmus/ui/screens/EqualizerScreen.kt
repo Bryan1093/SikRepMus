@@ -706,16 +706,25 @@ private fun RotaryToneKnob(
     accentColor: Color,
     onValueChange: (Float) -> Unit
 ) {
+    val currentVal by rememberUpdatedState(valueDb)
+    val latestOnChange by rememberUpdatedState(onValueChange)
+
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             modifier = Modifier
                 .size(126.dp)
-                .pointerInput(enabled, valueDb) {
+                .pointerInput(enabled) {
+                    if (!enabled) return@pointerInput
+                    detectTapGestures(
+                        onDoubleTap = { latestOnChange(0f) }
+                    )
+                }
+                .pointerInput(enabled) {
                     if (!enabled) return@pointerInput
                     detectDragGestures { change, dragAmount ->
                         change.consume()
-                        val deltaDb = -dragAmount.y * 0.08f
-                        onValueChange((valueDb + deltaDb).coerceIn(-12f, 12f))
+                        val deltaDb = (-dragAmount.y + dragAmount.x) * 0.06f
+                        latestOnChange((currentVal + deltaDb).coerceIn(-12f, 12f))
                     }
                 },
             contentAlignment = Alignment.Center
