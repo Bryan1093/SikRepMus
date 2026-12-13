@@ -22,6 +22,18 @@ interface SongDao {
     @Query("SELECT * FROM songs WHERE isFavorite = 1")
     fun getFavoriteSongs(): Flow<List<SongEntity>>
 
+    @Query("SELECT * FROM songs")
+    suspend fun getAllSongsOnce(): List<SongEntity>
+
+    @Query("DELETE FROM songs WHERE id IN (:ids)")
+    suspend fun deleteSongsByIds(ids: List<Long>)
+
+    @Query("UPDATE songs SET isFavorite = :isFavorite WHERE id = :songId")
+    suspend fun setFavorite(songId: Long, isFavorite: Boolean)
+
+    @Query("UPDATE songs SET playCount = playCount + 1, lastPlayed = :timestamp WHERE id = :songId")
+    suspend fun recordPlay(songId: Long, timestamp: Long)
+
     @Query("DELETE FROM songs")
     suspend fun deleteAllSongs()
 }

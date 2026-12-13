@@ -1,36 +1,139 @@
 package com.example.sikrepmus.ui.screens
 
+import android.content.Context
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.media.MediaMetadataRetriever
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.sikrepmus.data.model.Song
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.*
+
+data class AudioTechInfo(
+    val codec: String,
+    val sampleRateKhz: String?,
+    val bitrateKbps: Int?,
+    val channelsLabel: String?
+)
+
+suspend fun extractAudioTechInfo(
+    context: Context,
+    uri: Uri,
+    fallbackMime: String,
+    fallbackPath: String
+): AudioTechInfo = withContext(Dispatchers.IO) {
+    var sampleRateKhz: String? = null
+    var bitrateKbps: Int? = null
+    var channelsLabel: String? = null
+    var mime = fallbackMime
+
+    val extractor = MediaExtractor()
+    try {
+        extractor.setDataSource(context, uri, null)
+        for (i in 0 until extractor.trackCount) {
+            val format = extractor.getTrackFormat(i)
+            val trackMime = format.getString(MediaFormat.KEY_MIME).orEmpty()
+            if (trackMime.startsWith("audio/")) {
+                mime = trackMime
+                if (format.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
+                    val hz = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                    sampleRateKhz = String.format(Locale.US, "%.1f kHz", hz / 1000f)
+                }
+                if (format.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
+                    channelsLabel = when (val ch = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)) {
+                        1 -> "Mono"
+                        2 -> "Estéreo"
+                        else -> "$ch ch"
+                    }
+                }
+                if (format.containsKey(MediaFormat.KEY_BIT_RATE)) {
+                    val bps = format.getInteger(MediaFormat.KEY_BIT_RATE)
+                    if (bps > 0) bitrateKbps = bps / 1000
+                }
+                break
+            }
+        }
+    } catch (_: Exception) {
+        // Fallback to MediaMetadataRetriever below
+    } finally {
+        try {
+            extractor.release()
+        } catch (_: Exception) {
+        }
+    }
+
+    if (bitrateKbps == null) {
+        val retriever = MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(context, uri)
+            val bps = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toIntOrNull()
+            if (bps != null && bps > 0) bitrateKbps = bps / 1000
+        } catch (_: Exception) {
+        } finally {
+            try {
+                retriever.release()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    val ext = fallbackPath.substringAfterLast('.', "").uppercase()
+    val codec = when {
+        ext.isNotBlank() -> ext
+        mime.contains("flac", ignoreCase = true) -> "FLAC"
+        mime.contains("mpeg", ignoreCase = true) -> "MP3"
+        mime.contains("mp4", ignoreCase = true) || mime.contains("aac", ignoreCase = true) -> "AAC/M4A"
+        mime.contains("ogg", ignoreCase = true) || mime.contains("vorbis", ignoreCase = true) -> "OGG"
+        mime.contains("opus", ignoreCase = true) -> "OPUS"
+        mime.contains("wav", ignoreCase = true) -> "WAV"
+        else -> "AUDIO"
+    }
+
+    AudioTechInfo(
+        codec = codec,
+        sampleRateKhz = sampleRateKhz,
+        bitrateKbps = bitrateKbps,
+        channelsLabel = channelsLabel
+    )
+}
 
 @Composable
 fun SongInfoDialog(
     song: Song,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
+    var techInfo by remember(song.id) { mutableStateOf<AudioTechInfo?>(null) }
+
+    LaunchedEffect(song.id) {
+        techInfo = extractAudioTechInfo(
+            context = context,
+            uri = song.contentUri,
+            fallbackMime = song.mimeType,
+            fallbackPath = song.path
+        )
+    }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -101,7 +204,7 @@ fun SongInfoDialog(
                 Spacer(modifier = Modifier.height(24.dp))
 
                 // Technical Info
-                TechnicalInfoRow(song)
+                TechnicalInfoRow(song, techInfo)
 
                 Spacer(modifier = Modifier.height(24.dp))
 
@@ -129,25 +232,13 @@ fun SongInfoDialog(
 
                 Spacer(modifier = Modifier.height(24.dp))
 
-                // Action Buttons
-                Row(
+                // Action Button
+                Button(
+                    onClick = onDismiss,
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    shape = RoundedCornerShape(12.dp)
                 ) {
-                    OutlinedButton(
-                        onClick = { /* Buscar logic */ },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Text("Buscar letra")
-                    }
-                    Button(
-                        onClick = { /* Editar logic */ },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Text("Editar")
-                    }
+                    Text("Cerrar")
                 }
             }
         }
@@ -155,14 +246,21 @@ fun SongInfoDialog(
 }
 
 @Composable
-fun TechnicalInfoRow(song: Song) {
+fun TechnicalInfoRow(song: Song, techInfo: AudioTechInfo?) {
+    val badge = techInfo?.codec ?: song.path.substringAfterLast(".", "AUDIO").uppercase()
+    val specs = listOfNotNull(
+        techInfo?.sampleRateKhz,
+        techInfo?.bitrateKbps?.let { "$it kbps" },
+        techInfo?.channelsLabel
+    ).joinToString(" • ").ifBlank { "Leyendo metadatos..." }
+
     Row(verticalAlignment = Alignment.CenterVertically) {
         Surface(
             color = MaterialTheme.colorScheme.primary,
             shape = RoundedCornerShape(6.dp)
         ) {
             Text(
-                text = song.path.substringAfterLast(".").uppercase(),
+                text = badge,
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                 color = MaterialTheme.colorScheme.onPrimary,
                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black)
@@ -170,7 +268,7 @@ fun TechnicalInfoRow(song: Song) {
         }
         Spacer(modifier = Modifier.width(12.dp))
         Text(
-            "44.1 kHz • 16 bit • Estéreo",
+            text = specs,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

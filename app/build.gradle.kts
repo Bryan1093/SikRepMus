@@ -10,18 +10,19 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.example.sikrepmus"
+        applicationId = "io.github.bryan1093.sikrepmus"
         minSdk = 24
         targetSdk = 35
         versionCode = 1
-        versionName = "1.0"
+        versionName = "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -63,9 +64,6 @@ dependencies {
     // Navigation
     implementation(libs.androidx.navigation.compose)
 
-    // NewPipe Extractor
-    implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.25.2")
-
     // Media3
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.session)
@@ -73,6 +71,12 @@ dependencies {
 
     // Coil (Image Loading)
     implementation("io.coil-kt:coil-compose:2.5.0")
+
+    // Palette (Dynamic Artwork Colors)
+    implementation("androidx.palette:palette-ktx:1.0.0")
+
+    // Google Play Billing
+    implementation("com.android.billingclient:billing-ktx:7.1.1")
 
     // Retrofit & OkHttp
     implementation(libs.retrofit)

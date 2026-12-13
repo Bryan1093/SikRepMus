@@ -2,21 +2,20 @@ package com.example.sikrepmus.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Primary Palette
-val PrimaryGreen = Color(0xFF1DB954)
-val PrimaryLightGreen = Color(0xFF1ED760)
-val DarkGrey = Color(0xFF121212)
-val LightGrey = Color(0xFF282828)
-val SurfaceGrey = Color(0xFF181818)
+// Amber Hi-Fi + OLED Obsidian Design System
+val AmberHiFi = Color(0xFFFF8A2B)
+val AmberGlow = Color(0xFFFFB26B)
+val AmberDeep = Color(0xFFD9650E)
 
-// Accents
-val AccentBlue = Color(0xFF4CB3FF)
-val AccentPurple = Color(0xFFBB86FC)
+val ObsidianBg = Color(0xFF09090B)
+val SurfaceLevel1 = Color(0xFF131317)
+val SurfaceLevel2 = Color(0xFF1C1C22)
+val HairlineBorder = Color(0x14FFFFFF)
 
-// Text
-val TextPrimary = Color.White
-val TextSecondary = Color(0xFFB3B3B3)
+val TextPrimary = Color(0xFFF5F5F7)
+val TextSecondary = Color(0xFF9898A6)
+val ErrorColor = Color(0xFFFF5C77)
 
-// System
-val ErrorColor = Color(0xFFCF6679)
-val BlackBackground = Color(0xFF000000)
+// Compatibility aliases
+val SurfaceGrey = SurfaceLevel1
+val BlackBackground = ObsidianBg

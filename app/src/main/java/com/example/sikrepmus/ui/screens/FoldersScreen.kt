@@ -21,42 +21,65 @@ import java.io.File
 fun FoldersScreen(
     songs: List<Song>,
     onFolderClick: (String) -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    showTopBar: Boolean = true
 ) {
-    val folders = songs.groupBy { 
+    val folders = songs.groupBy {
         val file = File(it.path)
         file.parentFile?.name ?: "Raíz"
     }.keys.sorted()
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Carpetas", color = Color.White) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = null, tint = Color.White)
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Black)
-            )
-        },
-        containerColor = Color(0xFF0F0F0F)
-    ) { padding ->
+    val content: @Composable (PaddingValues) -> Unit = { padding ->
         if (folders.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-                Text("No se encontraron carpetas.", color = Color.Gray)
+            Box(
+                modifier = Modifier.fillMaxSize().padding(padding),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("No se encontraron carpetas.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         } else {
-            LazyColumn(modifier = Modifier.padding(padding).fillMaxSize()) {
+            LazyColumn(
+                modifier = Modifier.padding(padding).fillMaxSize(),
+                contentPadding = PaddingValues(bottom = 104.dp)
+            ) {
                 items(folders) { folderName ->
                     ListItem(
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        headlineContent = { Text(folderName, color = Color.White) },
-                        leadingContent = { Icon(Icons.Default.Folder, contentDescription = null, tint = Color(0xFF1DB954)) },
+                        headlineContent = { Text(folderName, color = MaterialTheme.colorScheme.onBackground) },
+                        leadingContent = {
+                            Icon(
+                                Icons.Default.Folder,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        },
                         modifier = Modifier.clickable { onFolderClick(folderName) }
                     )
                 }
             }
         }
+    }
+
+    if (showTopBar) {
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = { Text("Carpetas") },
+                    navigationIcon = {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.Default.ArrowBack, contentDescription = null)
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.background,
+                        titleContentColor = MaterialTheme.colorScheme.onBackground
+                    )
+                )
+            },
+            containerColor = MaterialTheme.colorScheme.background,
+            content = content
+        )
+    } else {
+        content(PaddingValues(0.dp))
     }
 }

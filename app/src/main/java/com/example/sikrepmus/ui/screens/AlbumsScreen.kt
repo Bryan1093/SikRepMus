@@ -28,34 +28,25 @@ import com.example.sikrepmus.data.model.Song
 fun AlbumsScreen(
     songs: List<Song>,
     onAlbumClick: (String) -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    showTopBar: Boolean = true
 ) {
     val albums = songs.groupBy { it.album }.map { (albumName, albumSongs) ->
         albumName to albumSongs.first().albumArtUri
     }.sortedBy { it.first }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Álbumes", color = Color.White) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = null, tint = Color.White)
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Black)
-            )
-        },
-        containerColor = Color(0xFF0F0F0F)
-    ) { padding ->
+    val content: @Composable (PaddingValues) -> Unit = { padding ->
         if (albums.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-                Text("No se encontraron álbumes.", color = Color.Gray)
+            Box(
+                modifier = Modifier.fillMaxSize().padding(padding),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("No se encontraron álbumes.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         } else {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
-                contentPadding = PaddingValues(16.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 104.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
                 modifier = Modifier.padding(padding).fillMaxSize()
@@ -65,6 +56,29 @@ fun AlbumsScreen(
                 }
             }
         }
+    }
+
+    if (showTopBar) {
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = { Text("Álbumes") },
+                    navigationIcon = {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.Default.ArrowBack, contentDescription = null)
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.background,
+                        titleContentColor = MaterialTheme.colorScheme.onBackground
+                    )
+                )
+            },
+            containerColor = MaterialTheme.colorScheme.background,
+            content = content
+        )
+    } else {
+        content(PaddingValues(0.dp))
     }
 }
 

@@ -3,7 +3,6 @@ package com.example.sikrepmus.ui.viewmodel
 import android.content.ComponentName
 import android.content.Context
 import android.net.Uri
-import android.util.Log
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -17,18 +16,34 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.example.sikrepmus.data.local.dao.FolderDao
 import com.example.sikrepmus.data.local.entities.FolderEntity
+import com.example.sikrepmus.data.local.entities.PlaylistEntity
 import com.example.sikrepmus.data.model.Song
 import com.example.sikrepmus.data.repository.MusicRepository
 import com.example.sikrepmus.playback.PlaybackService
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+
+enum class SortOrder(val label: String) {
+    TITLE_ASC("Título A–Z"),
+    RECENT("Agregado recientemente"),
+    ARTIST("Artista"),
+    MOST_PLAYED("Más escuchadas"),
+    YEAR("Año")
+}
+
+data class PlaylistWithSongs(
+    val playlist: PlaylistEntity,
+    val songs: List<Song>
+)
 
 class MusicViewModel(
     private val repository: MusicRepository,
@@ -36,15 +51,62 @@ class MusicViewModel(
 ) : ViewModel() {
 
     private val _searchQuery = MutableStateFlow("")
-    val searchQuery: StateFlow<String> = _searchQuery
+    val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
+
+    private val _sortOrder = MutableStateFlow(SortOrder.TITLE_ASC)
+    val sortOrder: StateFlow<SortOrder> = _sortOrder.asStateFlow()
+
+    private val _minDurationSec = MutableStateFlow(repository.getMinDurationSec())
+    val minDurationSec: StateFlow<Int> = _minDurationSec.asStateFlow()
+
+    private val _queue = MutableStateFlow<List<Song>>(emptyList())
+    val queue: StateFlow<List<Song>> = _queue.asStateFlow()
+
+    private val _sleepTimerRemainingMs = MutableStateFlow<Long?>(null)
+    val sleepTimerRemainingMs: StateFlow<Long?> = _sleepTimerRemainingMs.asStateFlow()
+    private var sleepTimerJob: Job? = null
 
     val songs: StateFlow<List<Song>> = repository.getSongsFlow()
-        .combine(_searchQuery) { songs, query ->
-            if (query.isBlank()) songs
-            else songs.filter { 
-                it.title.contains(query, ignoreCase = true) || 
-                it.artist.contains(query, ignoreCase = true) ||
-                it.album.contains(query, ignoreCase = true)
+        .combine(_sortOrder) { list, order ->
+            when (order) {
+                SortOrder.TITLE_ASC -> list.sortedBy { it.title.lowercase() }
+                SortOrder.RECENT -> list.sortedByDescending { it.dateAdded }
+                SortOrder.ARTIST -> list.sortedBy { it.artist.lowercase() }
+                SortOrder.MOST_PLAYED -> list.sortedByDescending { it.playCount }
+                SortOrder.YEAR -> list.sortedByDescending { it.year }
+            }
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
+    val playlists: StateFlow<List<PlaylistWithSongs>> = combine(
+        repository.getPlaylistsFlow(),
+        repository.getPlaylistSongRefsFlow(),
+        repository.getSongsFlow()
+    ) { playlistEntities, refs, allSongs ->
+        val songsById = allSongs.associateBy { it.id }
+        val refsByPlaylist = refs.groupBy { it.playlistId }
+        playlistEntities.map { pl ->
+            val plSongs = refsByPlaylist[pl.id].orEmpty().mapNotNull { songsById[it.songId] }
+            PlaylistWithSongs(playlist = pl, songs = plSongs)
+        }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList()
+    )
+
+    val searchResults: StateFlow<List<Song>> = repository.getSongsFlow()
+        .combine(_searchQuery) { allSongs, query ->
+            if (query.isBlank()) emptyList()
+            else allSongs.filter {
+                it.title.contains(query, ignoreCase = true) ||
+                    it.artist.contains(query, ignoreCase = true) ||
+                    it.album.contains(query, ignoreCase = true) ||
+                    (it.genre?.contains(query, ignoreCase = true) == true)
             }
         }
         .stateIn(
@@ -95,18 +157,6 @@ class MusicViewModel(
                     
                     if (songFromList != null) {
                         currentSong.value = songFromList
-                    } else if (mediaItem != null) {
-                        // For streams/YouTube items that aren't in the database
-                        val metadata = mediaItem.mediaMetadata
-                        currentSong.value = Song(
-                            id = 0,
-                            title = metadata.title?.toString() ?: "Unknown",
-                            artist = metadata.artist?.toString() ?: "Unknown",
-                            album = "Streaming",
-                            duration = 0,
-                            contentUri = mediaItem.localConfiguration?.uri ?: Uri.EMPTY,
-                            albumArtUri = metadata.artworkUri
-                        )
                     }
                     updateDuration()
                 }
@@ -173,34 +223,174 @@ class MusicViewModel(
         _searchQuery.value = newQuery
     }
 
-    fun playSong(song: Song) {
+    fun toggleFavorite(song: Song) {
+        val newValue = !song.isFavorite
+        viewModelScope.launch {
+            repository.setFavorite(song.id, newValue)
+        }
+        if (currentSong.value?.id == song.id) {
+            currentSong.value = currentSong.value?.copy(isFavorite = newValue)
+        }
+    }
+
+    fun setSortOrder(order: SortOrder) {
+        _sortOrder.value = order
+    }
+
+    fun setMinDurationSec(seconds: Int) {
+        _minDurationSec.value = seconds
+        viewModelScope.launch {
+            repository.setMinDurationSec(seconds)
+        }
+    }
+
+    fun createPlaylist(name: String, initialSongId: Long? = null) {
+        if (name.isBlank()) return
+        viewModelScope.launch {
+            val id = repository.createPlaylist(name)
+            if (initialSongId != null && id > 0L) {
+                repository.addSongToPlaylist(id, initialSongId)
+            }
+        }
+    }
+
+    fun deletePlaylist(playlistId: Long) {
+        viewModelScope.launch {
+            repository.deletePlaylist(playlistId)
+        }
+    }
+
+    fun addSongToPlaylist(playlistId: Long, songId: Long) {
+        viewModelScope.launch {
+            repository.addSongToPlaylist(playlistId, songId)
+        }
+    }
+
+    fun removeSongFromPlaylist(playlistId: Long, songId: Long) {
+        viewModelScope.launch {
+            repository.removeSongFromPlaylist(playlistId, songId)
+        }
+    }
+
+    private fun Song.toMediaItem(): MediaItem {
+        return MediaItem.Builder()
+            .setMediaId(id.toString())
+            .setUri(contentUri)
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(title)
+                    .setArtist(artist)
+                    .setAlbumTitle(album)
+                    .setArtworkUri(albumArtUri)
+                    .build()
+            )
+            .build()
+    }
+
+    private fun syncQueueFromController() {
         val controller = mediaController ?: return
-        
-        val mediaItems = songs.value.map { 
-            MediaItem.Builder()
-                .setMediaId(it.id.toString())
-                .setUri(it.contentUri)
-                .setMediaMetadata(
-                    MediaMetadata.Builder()
-                        .setTitle(it.title)
-                        .setArtist(it.artist)
-                        .setAlbumTitle(it.album)
-                        .setArtworkUri(it.albumArtUri)
-                        .build()
-                )
-                .build()
+        val songsById = songs.value.associateBy { it.id }
+        val result = mutableListOf<Song>()
+        for (i in 0 until controller.mediaItemCount) {
+            val id = controller.getMediaItemAt(i).mediaId.toLongOrNull() ?: continue
+            songsById[id]?.let { result.add(it) }
         }
-        
+        _queue.value = result
+    }
+
+    fun playSong(song: Song) {
+        playSongList(songs.value, song)
+    }
+
+    fun playSongList(list: List<Song>, startSong: Song) {
+        val controller = mediaController ?: return
+        val effectiveList = if (list.contains(startSong)) list else listOf(startSong)
+        val mediaItems = effectiveList.map { it.toMediaItem() }
+
         controller.setMediaItems(mediaItems)
-        val index = songs.value.indexOf(song)
-        if (index != -1) {
-            controller.seekTo(index, 0)
-        }
-        
+        val index = effectiveList.indexOf(startSong).coerceAtLeast(0)
+        controller.seekTo(index, 0)
         controller.prepare()
         controller.play()
-        currentSong.value = song
-        totalDuration.longValue = song.duration
+
+        currentSong.value = startSong
+        totalDuration.longValue = startSong.duration
+        _queue.value = effectiveList
+        viewModelScope.launch {
+            repository.recordPlay(startSong.id)
+        }
+    }
+
+    fun playNextInQueue(song: Song) {
+        val controller = mediaController ?: return
+        if (controller.mediaItemCount == 0) {
+            playSongList(listOf(song), song)
+            return
+        }
+        val insertIndex = (controller.currentMediaItemIndex + 1).coerceIn(0, controller.mediaItemCount)
+        controller.addMediaItem(insertIndex, song.toMediaItem())
+        syncQueueFromController()
+    }
+
+    fun addToQueue(song: Song) {
+        val controller = mediaController ?: return
+        if (controller.mediaItemCount == 0) {
+            playSongList(listOf(song), song)
+            return
+        }
+        controller.addMediaItem(song.toMediaItem())
+        syncQueueFromController()
+    }
+
+    fun playQueueIndex(index: Int) {
+        val controller = mediaController ?: return
+        if (index in 0 until controller.mediaItemCount) {
+            controller.seekTo(index, 0)
+            controller.play()
+        }
+    }
+
+    fun removeFromQueue(index: Int) {
+        val controller = mediaController ?: return
+        if (index in 0 until controller.mediaItemCount) {
+            controller.removeMediaItem(index)
+            syncQueueFromController()
+        }
+    }
+
+    fun moveQueueItem(fromIndex: Int, toIndex: Int) {
+        val controller = mediaController ?: return
+        if (fromIndex in 0 until controller.mediaItemCount && toIndex in 0 until controller.mediaItemCount && fromIndex != toIndex) {
+            controller.moveMediaItem(fromIndex, toIndex)
+            syncQueueFromController()
+        }
+    }
+
+    fun startSleepTimer(minutes: Int) {
+        sleepTimerJob?.cancel()
+        val totalMs = minutes * 60_000L
+        _sleepTimerRemainingMs.value = totalMs
+        sleepTimerJob = viewModelScope.launch {
+            var remaining = totalMs
+            while (remaining > 0L) {
+                delay(500L)
+                remaining = (remaining - 500L).coerceAtLeast(0L)
+                _sleepTimerRemainingMs.value = remaining
+                if (remaining <= 5000L) {
+                    mediaController?.volume = (remaining / 5000f).coerceIn(0f, 1f)
+                }
+            }
+            mediaController?.pause()
+            mediaController?.volume = 1f
+            _sleepTimerRemainingMs.value = null
+        }
+    }
+
+    fun cancelSleepTimer() {
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        mediaController?.volume = 1f
+        _sleepTimerRemainingMs.value = null
     }
 
     fun togglePlayPause() {
@@ -218,6 +408,21 @@ class MusicViewModel(
 
     fun playPrevious() {
         mediaController?.seekToPrevious()
+    }
+
+    fun onSongDeleted(song: Song) {
+        if (currentSong.value?.id == song.id) {
+            if (songs.value.size > 1) {
+                playNext()
+            } else {
+                mediaController?.stop()
+                currentSong.value = null
+                isPlaying.value = false
+            }
+        }
+        viewModelScope.launch {
+            repository.deleteSongFromDb(song.id)
+        }
     }
 
     fun addFolder(uri: Uri) {
@@ -254,48 +459,6 @@ class MusicViewModel(
                 return MusicViewModel(repository, folderDao) as T
             }
             throw IllegalArgumentException("Unknown ViewModel class")
-        }
-    }
-
-    fun playFromUrl(url: String, title: String, artist: String, albumArtUrl: String? = null) {
-        viewModelScope.launch {
-            try {
-                mediaController?.stop()
-
-                val artworkUri = albumArtUrl?.let { Uri.parse(it) }
-                
-                val mediaItem = MediaItem.Builder()
-                    .setUri(url)
-                    .setMediaMetadata(
-                        MediaMetadata.Builder()
-                            .setTitle(title)
-                            .setArtist(artist)
-                            .setArtworkUri(artworkUri)
-                            .build()
-                    )
-                    .build()
-
-                mediaController?.apply {
-                    setMediaItem(mediaItem)
-                    prepare()
-                    play()
-                }
-
-                currentSong.value = Song(
-                    id = 0,
-                    title = title,
-                    artist = artist,
-                    album = "YouTube",
-                    path = url,
-                    duration = 0,
-                    contentUri = Uri.parse(url),
-                    albumArtUri = artworkUri
-                )
-                isPlaying.value = true
-
-            } catch (e: Exception) {
-                Log.e("MusicViewModel", "Error playing from URL: ${e.message}", e)
-            }
         }
     }
 }

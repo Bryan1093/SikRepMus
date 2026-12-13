@@ -22,41 +22,62 @@ import com.example.sikrepmus.data.model.Song
 fun ArtistsScreen(
     songs: List<Song>,
     onArtistClick: (String) -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    showTopBar: Boolean = true
 ) {
     val artists = songs.groupBy { it.artist }.keys.sorted()
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Artistas", color = Color.White) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = null, tint = Color.White)
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Black)
-            )
-        },
-        containerColor = Color(0xFF0F0F0F)
-    ) { padding ->
+    val content: @Composable (PaddingValues) -> Unit = { padding ->
         if (artists.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-                Text("No se encontraron artistas.", color = Color.Gray)
+            Box(
+                modifier = Modifier.fillMaxSize().padding(padding),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("No se encontraron artistas.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         } else {
             LazyColumn(
-                modifier = Modifier.padding(padding).fillMaxSize()
+                modifier = Modifier.padding(padding).fillMaxSize(),
+                contentPadding = PaddingValues(bottom = 104.dp)
             ) {
                 items(artists) { artist ->
                     ListItem(
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        headlineContent = { Text(artist, color = Color.White) },
-                        leadingContent = { Icon(Icons.Default.Person, contentDescription = null, tint = Color(0xFF1DB954)) },
+                        headlineContent = { Text(artist, color = MaterialTheme.colorScheme.onBackground) },
+                        leadingContent = {
+                            Icon(
+                                Icons.Default.Person,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        },
                         modifier = Modifier.clickable { onArtistClick(artist) }
                     )
                 }
             }
         }
+    }
+
+    if (showTopBar) {
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = { Text("Artistas") },
+                    navigationIcon = {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.Default.ArrowBack, contentDescription = null)
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.background,
+                        titleContentColor = MaterialTheme.colorScheme.onBackground
+                    )
+                )
+            },
+            containerColor = MaterialTheme.colorScheme.background,
+            content = content
+        )
+    } else {
+        content(PaddingValues(0.dp))
     }
 }

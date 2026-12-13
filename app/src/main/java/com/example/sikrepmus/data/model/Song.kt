@@ -18,5 +18,6 @@ data class Song(
     val trackNumber: Int = 0,
     val discNumber: Int = 0,
     val year: Int = 0,
-    val mimeType: String = ""
+    val mimeType: String = "",
+    val isFavorite: Boolean = false
 )

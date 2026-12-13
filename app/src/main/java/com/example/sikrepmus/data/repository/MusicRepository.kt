@@ -3,23 +3,68 @@ package com.example.sikrepmus.data.repository
 import android.content.ContentUris
 import android.content.Context
 import android.net.Uri
+import android.os.Build
 import android.provider.MediaStore
+import com.example.sikrepmus.data.local.dao.PlaylistDao
 import com.example.sikrepmus.data.local.dao.SongDao
 import com.example.sikrepmus.data.local.dao.FolderDao
+import com.example.sikrepmus.data.local.entities.PlaylistEntity
+import com.example.sikrepmus.data.local.entities.PlaylistSongCrossRef
 import com.example.sikrepmus.data.local.entities.SongEntity
 import com.example.sikrepmus.data.local.entities.FolderEntity
 import com.example.sikrepmus.data.model.Song
+import com.example.sikrepmus.util.normalizeGenre
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
 class MusicRepository(
     private val context: Context,
     private val songDao: SongDao,
-    private val folderDao: FolderDao
+    private val folderDao: FolderDao,
+    private val playlistDao: PlaylistDao? = null
 ) {
+
+    private val settingsPrefs = context.applicationContext.getSharedPreferences(
+        "sikrepmus_settings",
+        Context.MODE_PRIVATE
+    )
+
+    fun getMinDurationSec(): Int = settingsPrefs.getInt("min_duration_sec", 30)
+
+    suspend fun setMinDurationSec(seconds: Int) {
+        settingsPrefs.edit().putInt("min_duration_sec", seconds).apply()
+        refreshSongs()
+    }
+
+    fun getPlaylistsFlow(): Flow<List<PlaylistEntity>> {
+        return playlistDao?.getAllPlaylists() ?: flowOf(emptyList())
+    }
+
+    fun getPlaylistSongRefsFlow(): Flow<List<PlaylistSongCrossRef>> {
+        return playlistDao?.getAllPlaylistSongRefs() ?: flowOf(emptyList())
+    }
+
+    suspend fun createPlaylist(name: String): Long {
+        val dao = playlistDao ?: return 0L
+        return dao.createPlaylist(PlaylistEntity(name = name.trim()))
+    }
+
+    suspend fun deletePlaylist(playlistId: Long) {
+        playlistDao?.clearPlaylistSongs(playlistId)
+        playlistDao?.deletePlaylist(playlistId)
+    }
+
+    suspend fun addSongToPlaylist(playlistId: Long, songId: Long) {
+        playlistDao?.addSongToPlaylist(PlaylistSongCrossRef(playlistId = playlistId, songId = songId))
+    }
+
+    suspend fun removeSongFromPlaylist(playlistId: Long, songId: Long) {
+        playlistDao?.removeSongFromPlaylist(playlistId, songId)
+    }
 
     fun getSongsFlow(): Flow<List<Song>> {
         return songDao.getAllSongs().map { entities ->
@@ -32,12 +77,25 @@ class MusicRepository(
         refreshSongs()
     }
 
+    suspend fun setFavorite(songId: Long, isFavorite: Boolean) {
+        songDao.setFavorite(songId, isFavorite)
+    }
+
+    suspend fun recordPlay(songId: Long) {
+        songDao.recordPlay(songId, System.currentTimeMillis())
+    }
+
+    suspend fun deleteSongFromDb(songId: Long) {
+        songDao.deleteSongsByIds(listOf(songId))
+    }
+
     suspend fun refreshSongs() = withContext(Dispatchers.IO) {
         val selectedFolders = folderDao.getAllFolders().first()
+        val existingById = songDao.getAllSongsOnce().associateBy { it.id }
         val songsFromDevice = mutableListOf<SongEntity>()
-        
+
         val collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
-        val projection = arrayOf(
+        val projectionList = mutableListOf(
             MediaStore.Audio.Media._ID,
             MediaStore.Audio.Media.TITLE,
             MediaStore.Audio.Media.ARTIST,
@@ -45,8 +103,16 @@ class MusicRepository(
             MediaStore.Audio.Media.DURATION,
             MediaStore.Audio.Media.ALBUM_ID,
             MediaStore.Audio.Media.DATA,
-            MediaStore.Audio.Media.DATE_ADDED
+            MediaStore.Audio.Media.DATE_ADDED,
+            MediaStore.Audio.Media.TRACK,
+            MediaStore.Audio.Media.YEAR,
+            MediaStore.Audio.Media.MIME_TYPE
         )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            projectionList.add(MediaStore.Audio.Media.GENRE)
+            projectionList.add(MediaStore.Audio.Media.DISC_NUMBER)
+        }
+        val projection = projectionList.toTypedArray()
 
         val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0"
 
@@ -65,10 +131,19 @@ class MusicRepository(
             val albumIdColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
             val dataColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATA)
             val dateAddedColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
+            val trackColumn = cursor.getColumnIndex(MediaStore.Audio.Media.TRACK)
+            val yearColumn = cursor.getColumnIndex(MediaStore.Audio.Media.YEAR)
+            val mimeTypeColumn = cursor.getColumnIndex(MediaStore.Audio.Media.MIME_TYPE)
+            val genreColumn = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                cursor.getColumnIndex(MediaStore.Audio.Media.GENRE)
+            } else -1
+            val discColumn = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                cursor.getColumnIndex(MediaStore.Audio.Media.DISC_NUMBER)
+            } else -1
 
             while (cursor.moveToNext()) {
-                val path = cursor.getString(dataColumn)
-                
+                val path = cursor.getString(dataColumn) ?: ""
+
                 if (selectedFolders.isNotEmpty()) {
                     val isInsideSelectedFolder = selectedFolders.any { folder ->
                         path.contains(folder.uri.split(":").last(), ignoreCase = true)
@@ -81,9 +156,18 @@ class MusicRepository(
                 val artist = cursor.getString(artistColumn) ?: "Artista Desconocido"
                 val album = cursor.getString(albumColumn) ?: "Álbum Desconocido"
                 val duration = cursor.getLong(durationColumn)
+                val minDurationMs = getMinDurationSec() * 1000L
+                if (minDurationMs > 0L && duration < minDurationMs) continue
                 val albumId = cursor.getLong(albumIdColumn)
                 val dateAdded = cursor.getLong(dateAddedColumn)
+                val trackNumber = if (trackColumn >= 0) cursor.getInt(trackColumn) else 0
+                val year = if (yearColumn >= 0) cursor.getInt(yearColumn) else 0
+                val mimeType = if (mimeTypeColumn >= 0) cursor.getString(mimeTypeColumn) ?: "" else ""
+                val rawGenre = if (genreColumn >= 0) cursor.getString(genreColumn)?.takeIf { it.isNotBlank() } else null
+                val genre = rawGenre?.let { normalizeGenre(it) }
+                val discNumber = if (discColumn >= 0) cursor.getInt(discColumn) else 0
 
+                val existing = existingById[id]
                 val contentUri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id).toString()
                 val albumArtUri = ContentUris.withAppendedId(Uri.parse("content://media/external/audio/albumart"), albumId).toString()
 
@@ -96,16 +180,30 @@ class MusicRepository(
                         duration = duration,
                         contentUri = contentUri,
                         albumArtUri = albumArtUri,
+                        isFavorite = existing?.isFavorite ?: false,
+                        lastPlayed = existing?.lastPlayed ?: 0L,
+                        genre = genre ?: existing?.genre,
                         dateAdded = dateAdded,
-                        path = path
+                        path = path,
+                        playCount = existing?.playCount ?: 0,
+                        trackNumber = trackNumber,
+                        discNumber = discNumber,
+                        year = year,
+                        mimeType = mimeType
                     )
                 )
             }
         }
 
-        if (songsFromDevice.isNotEmpty()) {
+        if (songsFromDevice.isEmpty()) {
             songDao.deleteAllSongs()
+        } else {
             songDao.insertSongs(songsFromDevice)
+            val newIds = songsFromDevice.map { it.id }.toSet()
+            val removedIds = (existingById.keys - newIds).toList()
+            removedIds.chunked(500).forEach { chunk ->
+                songDao.deleteSongsByIds(chunk)
+            }
         }
     }
 
@@ -120,7 +218,14 @@ class MusicRepository(
             albumArtUri = albumArtUri?.let { Uri.parse(it) },
             genre = genre,
             dateAdded = dateAdded,
-            path = path
+            path = path,
+            playCount = playCount,
+            lastPlayed = lastPlayed,
+            trackNumber = trackNumber,
+            discNumber = discNumber,
+            year = year,
+            mimeType = mimeType,
+            isFavorite = isFavorite
         )
     }
 }
