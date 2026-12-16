@@ -294,7 +294,7 @@ internal class MotorFeedback {
     }
 
     private companion object {
-        const val WAVE_POINTS = 64
+        const val WAVE_POINTS = 256
 
         const val VERTICE = """
             attribute vec2 a_posicion;

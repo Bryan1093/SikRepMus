@@ -24,7 +24,7 @@ data class VisualizerData(
     val bass: Float = 0f,
     val mid: Float = 0f,
     val treble: Float = 0f,
-    val waveform: List<Float> = List(64) { 0f }
+    val waveform: List<Float> = List(256) { 0f }
 )
 
 object AudioVisualizerBus {
@@ -46,7 +46,7 @@ class AudioSpectrumProcessor : BaseAudioProcessor() {
     companion object {
         private const val FFT_SIZE = 1024
         private const val BAND_COUNT = 32
-        private const val WAVE_COUNT = 64
+        private const val WAVE_COUNT = 256
         private const val MIN_EMIT_INTERVAL_MS = 28L
     }
 

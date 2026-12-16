@@ -313,6 +313,7 @@ private class VisualizerGLRenderer : GLSurfaceView.Renderer {
     private var animTime = 0f
 
     private var smoothBass = 0f
+    private var avgBass = 0f
     private var smoothMid = 0f
     private var smoothTreble = 0f
     private val smoothBands = FloatArray(16)
@@ -387,6 +388,8 @@ private class VisualizerGLRenderer : GLSurfaceView.Renderer {
         val decay = (dt * 5f).coerceAtMost(1f)
 
         smoothBass += (targetBass - smoothBass) * if (targetBass > smoothBass) attack else decay
+        avgBass += (smoothBass - avgBass) * (dt * 2.2f).coerceAtMost(1f)
+        val beatPunch = ((smoothBass - avgBass) * 2.4f).coerceIn(0f, 1.2f)
         smoothMid += (targetMid - smoothMid) * if (targetMid > smoothMid) attack else decay
         smoothTreble += (targetTreble - smoothTreble) * if (targetTreble > smoothTreble) attack else decay
 
@@ -458,7 +461,7 @@ private class VisualizerGLRenderer : GLSurfaceView.Renderer {
         }
         motor.componer(
             tiempo = animTime,
-            bajo = smoothBass,
+            bajo = (smoothBass * 0.45f + beatPunch * 0.85f).coerceIn(0f, 1.4f),
             medio = smoothMid,
             vertices = quadBuffer,
             waveform = data.waveform,
@@ -569,7 +572,7 @@ private class VisualizerGLRenderer : GLSurfaceView.Renderer {
                 float a = atan(uv.y, uv.x);
 
                 float invR = (0.55 * u_params.z) / r + u_time * 1.1;
-                float sector = floor((a + 3.14159) / 6.28318 * 16.0);
+                float sector = mod(floor((a + 3.14159) / 6.28318 * 16.0), 16.0);
                 float bandEnergy = 0.0;
                 for (int i = 0; i < 16; i++) {
                     if (abs(sector - float(i)) < 0.5) {
@@ -732,7 +735,7 @@ private class VisualizerGLRenderer : GLSurfaceView.Renderer {
                 float a = atan(uv.y, uv.x);
 
                 float ringAccum = 0.0;
-                for (i = 0; i < 6; i++) {
+                for (int i = 0; i < 6; i++) {
                     float fi = float(i);
                     float radius = mod(fi * 0.22 + u_time * (0.38 + u_bass * 0.25), 1.32);
                     float thickness = 0.014 + u_bands[i * 2] * 0.032;
