@@ -33,6 +33,8 @@ fun SearchScreen(
     onSongClick: (Song) -> Unit,
     onMiniPlayerClick: () -> Unit,
     onPlayPauseClick: () -> Unit,
+    onPreviousClick: () -> Unit = {},
+    onNextClick: () -> Unit = {},
     onSongInfoClick: (Song) -> Unit,
     onToggleFavorite: (Song) -> Unit,
     onPlayNext: (Song) -> Unit = {},
@@ -138,6 +140,8 @@ fun SearchScreen(
                 progress = progress,
                 isChristmasTheme = isChristmasTheme,
                 onPlayPauseClick = onPlayPauseClick,
+                onPreviousClick = onPreviousClick,
+                onNextClick = onNextClick,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(16.dp)

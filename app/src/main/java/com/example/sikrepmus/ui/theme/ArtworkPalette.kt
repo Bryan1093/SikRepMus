@@ -1,7 +1,6 @@
 package com.example.sikrepmus.ui.theme
 
 import android.graphics.drawable.BitmapDrawable
-import android.net.Uri
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -23,14 +22,14 @@ data class ArtworkColors(
 
 @Composable
 fun rememberArtworkColors(
-    albumArtUri: Uri?,
+    albumArtModel: Any?,
     defaultAccent: Color = AmberHiFi
 ): ArtworkColors {
     val context = LocalContext.current
-    var colors by remember(albumArtUri) { mutableStateOf(ArtworkColors(accent = defaultAccent)) }
+    var colors by remember(albumArtModel) { mutableStateOf(ArtworkColors(accent = defaultAccent)) }
 
-    LaunchedEffect(albumArtUri) {
-        if (albumArtUri == null) {
+    LaunchedEffect(albumArtModel) {
+        if (albumArtModel == null) {
             colors = ArtworkColors(accent = defaultAccent)
             return@LaunchedEffect
         }
@@ -39,7 +38,7 @@ fun rememberArtworkColors(
             try {
                 val loader = ImageLoader(context)
                 val request = ImageRequest.Builder(context)
-                    .data(albumArtUri)
+                    .data(albumArtModel)
                     .allowHardware(false)
                     .size(128)
                     .build()

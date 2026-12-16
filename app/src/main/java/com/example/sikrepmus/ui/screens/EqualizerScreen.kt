@@ -1,5 +1,6 @@
 package com.example.sikrepmus.ui.screens
 
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -31,6 +32,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -55,6 +57,7 @@ fun EqualizerScreen(
 ) {
     val state by AudioEffectsHolder.state.collectAsState()
     val isPro by ProManager.isPro.collectAsState()
+    val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     val primary = MaterialTheme.colorScheme.primary
     val secondary = MaterialTheme.colorScheme.secondary
@@ -90,12 +93,18 @@ fun EqualizerScreen(
                 IconButton(
                     onClick = {
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        AudioEffectsHolder.reset()
+                        AudioEffectsHolder.resetCurrentMode()
+                        val modeName = when (state.mode) {
+                            EqMode.GRAPHIC -> "Ecualizador Gráfico 10B"
+                            EqMode.PARAMETRIC -> "Ecualizador Paramétrico"
+                            EqMode.TONE_HIFI -> "Tono Hi-Fi"
+                        }
+                        Toast.makeText(context, "$modeName restablecido", Toast.LENGTH_SHORT).show()
                     }
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Refresh,
-                        contentDescription = "Reiniciar ecualizador",
+                        contentDescription = "Reiniciar modo actual",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }

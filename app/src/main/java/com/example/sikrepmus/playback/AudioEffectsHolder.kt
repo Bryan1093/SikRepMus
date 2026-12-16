@@ -248,6 +248,44 @@ object AudioEffectsHolder {
         )
     }
 
+    fun resetGraphic() {
+        updateState(
+            _state.value.copy(
+                bandsDb = List(10) { 0f },
+                preampDb = 0f,
+                bassBoostPercent = 0f,
+                selectedPreset = "Plano"
+            )
+        )
+    }
+
+    fun resetParametric() {
+        updateState(
+            _state.value.copy(
+                parametricBands = defaultParametricBands()
+            )
+        )
+    }
+
+    fun resetToneHiFi() {
+        updateState(
+            _state.value.copy(
+                toneBassDb = 0f,
+                toneTrebleDb = 0f,
+                balance = 0f,
+                monoEnabled = false
+            )
+        )
+    }
+
+    fun resetCurrentMode() {
+        when (_state.value.mode) {
+            EqMode.GRAPHIC -> resetGraphic()
+            EqMode.PARAMETRIC -> resetParametric()
+            EqMode.TONE_HIFI -> resetToneHiFi()
+        }
+    }
+
     fun reset() {
         updateState(
             _state.value.copy(

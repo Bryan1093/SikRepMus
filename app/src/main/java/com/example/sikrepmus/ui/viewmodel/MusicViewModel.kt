@@ -158,6 +158,7 @@ class MusicViewModel(
                     if (songFromList != null) {
                         currentSong.value = songFromList
                     }
+                    currentPosition.longValue = mediaController?.currentPosition?.coerceAtLeast(0L) ?: 0L
                     updateDuration()
                 }
                 
@@ -166,6 +167,7 @@ class MusicViewModel(
                     newPosition: Player.PositionInfo,
                     reason: Int
                 ) {
+                    currentPosition.longValue = mediaController?.currentPosition?.coerceAtLeast(0L) ?: 0L
                     updateDuration()
                 }
 
@@ -299,14 +301,28 @@ class MusicViewModel(
     }
 
     fun playSong(song: Song) {
-        playSongList(songs.value, song)
+        playSongList(songs.value, song, shuffle = false)
     }
 
-    fun playSongList(list: List<Song>, startSong: Song) {
+    fun playListInOrder(list: List<Song>) {
+        if (list.isEmpty()) return
+        playSongList(list, list.first(), shuffle = false)
+    }
+
+    fun shuffleList(list: List<Song>) {
+        if (list.isEmpty()) return
+        playSongList(list, list.random(), shuffle = true)
+    }
+
+    fun playSongList(list: List<Song>, startSong: Song, shuffle: Boolean? = null) {
         val controller = mediaController ?: return
         val effectiveList = if (list.contains(startSong)) list else listOf(startSong)
         val mediaItems = effectiveList.map { it.toMediaItem() }
 
+        if (shuffle != null) {
+            controller.shuffleModeEnabled = shuffle
+            isShuffleModeEnabled.value = shuffle
+        }
         controller.setMediaItems(mediaItems)
         val index = effectiveList.indexOf(startSong).coerceAtLeast(0)
         controller.seekTo(index, 0)
@@ -399,7 +415,9 @@ class MusicViewModel(
     }
 
     fun seekTo(position: Long) {
-        mediaController?.seekTo(position)
+        val safePos = position.coerceAtLeast(0L)
+        currentPosition.longValue = safePos
+        mediaController?.seekTo(safePos)
     }
 
     fun playNext() {

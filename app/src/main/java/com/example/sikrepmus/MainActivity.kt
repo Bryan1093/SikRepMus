@@ -62,6 +62,7 @@ import com.example.sikrepmus.ui.theme.SikRepMusTheme
 import com.example.sikrepmus.ui.theme.rememberArtworkColors
 import com.example.sikrepmus.ui.viewmodel.MusicViewModel
 import com.example.sikrepmus.ui.screens.*
+import com.example.sikrepmus.util.rememberSongCoverModel
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -83,7 +84,8 @@ class MainActivity : ComponentActivity() {
         setContent {
             val viewModel: MusicViewModel = viewModel(factory = viewModelFactory)
             val currentSong by viewModel.currentSong
-            val artworkColors = rememberArtworkColors(currentSong?.albumArtUri)
+            val activeCoverModel = currentSong?.let { rememberSongCoverModel(it) }
+            val artworkColors = rememberArtworkColors(activeCoverModel)
             val activeTheme by AppThemeManager.theme.collectAsState()
             val resolvedAccent = AppThemeManager.resolveAccent(activeTheme, artworkColors.accent)
             val isChristmasTheme = activeTheme == AppVisualTheme.CHRISTMAS && ProManager.isPro.collectAsState().value
@@ -386,8 +388,12 @@ class MainActivity : ComponentActivity() {
                                     isChristmasTheme = isChristmasTheme,
                                     onSongClick = { viewModel.playSong(it) },
                                     onPlayPlaylistSong = { list, s -> viewModel.playSongList(list, s) },
+                                    onPlayListInOrder = { viewModel.playListInOrder(it) },
+                                    onShuffleList = { viewModel.shuffleList(it) },
                                     onMiniPlayerClick = { isNowPlayingVisible = true },
                                     onPlayPauseClick = { viewModel.togglePlayPause() },
+                                    onPreviousClick = { viewModel.playPrevious() },
+                                    onNextClick = { viewModel.playNext() },
                                     currentPosition = currentPosition,
                                     totalDuration = totalDuration,
                                     onSongInfoClick = { infoDialogSong = it },
@@ -422,6 +428,8 @@ class MainActivity : ComponentActivity() {
                                     onSongClick = { viewModel.playSong(it) },
                                     onMiniPlayerClick = { isNowPlayingVisible = true },
                                     onPlayPauseClick = { viewModel.togglePlayPause() },
+                                    onPreviousClick = { viewModel.playPrevious() },
+                                    onNextClick = { viewModel.playNext() },
                                     onSongInfoClick = { infoDialogSong = it },
                                     onToggleFavorite = { viewModel.toggleFavorite(it) },
                                     onPlayNext = {

@@ -1,11 +1,18 @@
 package com.example.sikrepmus.ui.screens
 
+import android.content.Intent
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -14,14 +21,17 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -44,11 +54,36 @@ fun SettingsScreen(
     onAddFolderClick: () -> Unit,
     onOpenProUpgrade: () -> Unit = {}
 ) {
+    val context = LocalContext.current
     val folders by viewModel.folders.collectAsState()
     val songs by viewModel.songs.collectAsState()
     val minDurationSec by viewModel.minDurationSec.collectAsState()
     val activeTheme by AppThemeManager.theme.collectAsState()
     val isPro by ProManager.isPro.collectAsState()
+
+    var scannedExpanded by remember { mutableStateOf(false) }
+    var safRefreshCounter by remember { mutableIntStateOf(0) }
+
+    val authorizedLrcFolders = remember(safRefreshCounter) {
+        context.contentResolver.persistedUriPermissions
+            .filter { it.isReadPermission }
+            .map { it.uri }
+    }
+
+    val lrcSafLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            safRefreshCounter++
+            Toast.makeText(context, "Carpeta autorizada para archivos .lrc", Toast.LENGTH_SHORT).show()
+        }
+    }
 
     val scannedFolders = remember(songs) {
         songs
@@ -92,8 +127,9 @@ fun SettingsScreen(
             LazyColumn(
                 modifier = Modifier.weight(1f),
                 contentPadding = PaddingValues(top = 8.dp, bottom = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                // 1. Pro Banner
                 item {
                     Surface(
                         color = MaterialTheme.colorScheme.primaryContainer,
@@ -122,16 +158,16 @@ fun SettingsScreen(
                                 )
                                 Text(
                                     text = if (isPro) "Todas las funciones audiófilas desbloqueadas"
-                                    else "EQ Paramétrico, 52 presets, 10 visuales GPU y Navidad · Pago único",
+                                    else "EQ Paramétrico, 52 presets, 54 visuales GPU y Navidad · Pago único",
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontSize = 12.sp
                                 )
                             }
                         }
                     }
-                    Spacer(modifier = Modifier.height(8.dp))
                 }
 
+                // 2. Tema Visual
                 item {
                     Text(
                         text = "Tema Visual",
@@ -181,9 +217,155 @@ fun SettingsScreen(
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.height(10.dp))
                 }
 
+                // 3. Letras (.lrc) - Autorización SAF dedicada
+                item {
+                    val isAuthorized = authorizedLrcFolders.isNotEmpty()
+                    val statusColor = if (isAuthorized) Color(0xFF22C55E) else MaterialTheme.colorScheme.onSurfaceVariant
+                    Surface(
+                        color = SurfaceLevel1,
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(
+                            1.dp,
+                            if (isAuthorized) statusColor.copy(alpha = 0.45f) else HairlineBorder
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                    Icon(
+                                        Icons.Rounded.Lyrics,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Text(
+                                        text = "Letras (.lrc)",
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                Surface(
+                                    color = statusColor.copy(alpha = 0.14f),
+                                    shape = RoundedCornerShape(50)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(8.dp)
+                                                .clip(CircleShape)
+                                                .background(statusColor)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = if (isAuthorized) {
+                                                "Autorizado (${authorizedLrcFolders.size})"
+                                            } else {
+                                                "Sin autorizar"
+                                            },
+                                            color = statusColor,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "En Android 11+, autorizá tus carpetas de música para leer archivos .lrc locales automáticamente.",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 12.sp
+                            )
+
+                            if (authorizedLrcFolders.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(10.dp))
+                                authorizedLrcFolders.forEach { uri ->
+                                    val label = uri.toString().split("%3A").lastOrNull()?.replace("%2F", "/")
+                                        ?: uri.toString()
+                                    Surface(
+                                        color = SurfaceLevel2,
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 3.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(
+                                                Icons.Default.FolderOpen,
+                                                contentDescription = null,
+                                                tint = statusColor,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text(
+                                                text = label,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                fontSize = 12.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            IconButton(
+                                                onClick = {
+                                                    runCatching {
+                                                        context.contentResolver.releasePersistableUriPermission(
+                                                            uri,
+                                                            Intent.FLAG_GRANT_READ_URI_PERMISSION
+                                                        )
+                                                    }
+                                                    safRefreshCounter++
+                                                },
+                                                modifier = Modifier.size(28.dp)
+                                            ) {
+                                                Icon(
+                                                    Icons.Default.Delete,
+                                                    contentDescription = "Quitar permiso",
+                                                    tint = MaterialTheme.colorScheme.error,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(10.dp))
+                            OutlinedButton(
+                                onClick = { lrcSafLauncher.launch(null) },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f))
+                            ) {
+                                Icon(
+                                    Icons.Default.FolderOpen,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = if (isAuthorized) "Agregar otra carpeta .lrc" else "Autorizar carpeta de .lrc",
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // 4. Duración mínima
                 item {
                     Text(
                         text = "Duración mínima de pistas",
@@ -220,95 +402,111 @@ fun SettingsScreen(
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.height(10.dp))
                 }
 
+                // 5. Carpetas escaneadas (Acordeón desplegable cerrado por defecto)
                 item {
-                    Text(
-                        text = "Carpetas escaneadas (${scannedFolders.size})",
-                        color = MaterialTheme.colorScheme.onBackground,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "Ubicaciones donde se encontró música en tu dispositivo.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 13.sp,
-                        modifier = Modifier.padding(top = 2.dp, bottom = 6.dp)
-                    )
-                }
-
-                if (scannedFolders.isEmpty()) {
-                    item {
-                        Surface(
-                            color = SurfaceLevel1,
-                            shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(1.dp, HairlineBorder),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = "Todavía no hay canciones escaneadas.",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(16.dp)
-                            )
-                        }
-                    }
-                } else {
-                    items(scannedFolders, key = { it.first }) { (fullPath, count) ->
-                        val folderName = File(fullPath).name.ifBlank { fullPath }
-                        val cleanPath = fullPath.removePrefix("/storage/emulated/0/")
-                        Surface(
-                            color = SurfaceLevel1,
-                            shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(1.dp, HairlineBorder),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
+                    Surface(
+                        color = SurfaceLevel1,
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.dp, HairlineBorder),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp)) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { scannedExpanded = !scannedExpanded },
+                                horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(
-                                    Icons.Default.FolderOpen,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
-                                Spacer(modifier = Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = folderName,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        text = "Carpetas escaneadas (${scannedFolders.size})",
+                                        color = MaterialTheme.colorScheme.onBackground,
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.Bold
                                     )
                                     Text(
-                                        text = cleanPath,
+                                        text = if (scannedExpanded) "Tocá para ocultar" else "Tocá para ver las ${scannedFolders.size} ubicaciones",
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        fontSize = 12.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        fontSize = 12.sp
                                     )
                                 }
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Surface(
-                                    color = SurfaceLevel2,
-                                    shape = RoundedCornerShape(50),
-                                    border = BorderStroke(1.dp, HairlineBorder)
+                                Icon(
+                                    imageVector = if (scannedExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                    contentDescription = if (scannedExpanded) "Contraer" else "Expandir",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+
+                            AnimatedVisibility(visible = scannedExpanded) {
+                                Column(
+                                    modifier = Modifier.padding(top = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Text(
-                                        text = "$count",
-                                        style = MonoTabularStyle.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                    )
+                                    if (scannedFolders.isEmpty()) {
+                                        Text(
+                                            text = "Todavía no hay canciones escaneadas.",
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            fontSize = 13.sp
+                                        )
+                                    } else {
+                                        scannedFolders.forEach { (fullPath, count) ->
+                                            val folderName = File(fullPath).name.ifBlank { fullPath }
+                                            val cleanPath = fullPath.removePrefix("/storage/emulated/0/")
+                                            Surface(
+                                                color = SurfaceLevel2,
+                                                shape = RoundedCornerShape(12.dp),
+                                                border = BorderStroke(1.dp, HairlineBorder),
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Icon(
+                                                        Icons.Default.FolderOpen,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.size(20.dp)
+                                                    )
+                                                    Spacer(modifier = Modifier.width(10.dp))
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text(
+                                                            text = folderName,
+                                                            color = MaterialTheme.colorScheme.onSurface,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            fontSize = 13.sp,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                        Text(
+                                                            text = cleanPath,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            fontSize = 11.sp,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
+                                                    Spacer(modifier = Modifier.width(8.dp))
+                                                    Text(
+                                                        text = "$count",
+                                                        style = MonoTabularStyle.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold),
+                                                        color = MaterialTheme.colorScheme.primary
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
                 }
 
+                // 6. Filtro de carpetas (opcional)
                 item {
-                    Spacer(modifier = Modifier.height(12.dp))
                     Text(
                         text = "Filtro de carpetas (opcional)",
                         color = MaterialTheme.colorScheme.onBackground,
@@ -378,7 +576,7 @@ fun FolderItem(folder: FolderEntity, onDelete: () -> Unit) {
         modifier = Modifier.fillMaxWidth()
     ) {
         ListItem(
-            colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
+            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             headlineContent = {
                 Text(
                     folderName,

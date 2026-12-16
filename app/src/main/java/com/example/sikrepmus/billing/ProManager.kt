@@ -120,9 +120,9 @@ object ProManager {
             .setProductList(productList)
             .build()
 
-        client.queryProductDetailsAsync(params) { billingResult, productDetailsList ->
+        client.queryProductDetailsAsync(params) { billingResult, queryResult ->
             if (billingResult.responseCode == BillingClient.BillingResponseCode.OK) {
-                val details = productDetailsList.firstOrNull()
+                val details = queryResult.productDetailsList.firstOrNull()
                 cachedProductDetails = details
                 _formattedPrice.value = details?.oneTimePurchaseOfferDetails?.formattedPrice
             }

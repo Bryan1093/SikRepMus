@@ -1,15 +1,25 @@
 package com.example.sikrepmus.ui.screens
 
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -54,9 +64,24 @@ import com.example.sikrepmus.ui.visualizer.VisualAutoChangeMode
 import com.example.sikrepmus.ui.visualizer.VisualCategory
 import com.example.sikrepmus.ui.visualizer.VisualPrefs
 import com.example.sikrepmus.ui.visualizer.VisualPresetsCatalog
-import com.example.sikrepmus.util.LyricLine
-import com.example.sikrepmus.util.loadLyricsForSong
+import com.example.sikrepmus.util.CoverArtManager
+import com.example.sikrepmus.util.LyricsResult
+import com.example.sikrepmus.util.OnlineCoverCandidate
+import com.example.sikrepmus.util.buildExportLrcFileName
+import com.example.sikrepmus.util.buildGoogleLyricsSearchUrl
+import com.example.sikrepmus.util.formatLrcTimestamp
+import com.example.sikrepmus.util.loadLocalLyrics
+import com.example.sikrepmus.util.readRawUserLyrics
+import com.example.sikrepmus.util.rememberSongCoverModel
+import com.example.sikrepmus.util.saveUserLyrics
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+private enum class LyricsSheetMode {
+    VIEW,
+    EDIT,
+    SYNC
+}
 
 sealed interface ActiveVisualMode {
     data class Gpu(val preset: GpuVisualPreset) : ActiveVisualMode
@@ -71,6 +96,29 @@ sealed interface ActiveVisualMode {
             Wave2D -> "Ondas 2D"
             Off -> "Apagado"
         }
+}
+
+private fun ActiveVisualMode.toPrefKey(): String = when (this) {
+    is ActiveVisualMode.Gpu -> "gpu:${preset.id}"
+    ActiveVisualMode.Bars2D -> "bars2d"
+    ActiveVisualMode.Wave2D -> "wave2d"
+    ActiveVisualMode.Off -> "off"
+}
+
+private fun parseVisualModeKey(key: String, isPro: Boolean): ActiveVisualMode {
+    return when {
+        key == "off" -> ActiveVisualMode.Off
+        key == "bars2d" -> ActiveVisualMode.Bars2D
+        key == "wave2d" -> ActiveVisualMode.Wave2D
+        key.startsWith("gpu:") -> {
+            val id = key.removePrefix("gpu:")
+            val found = VisualPresetsCatalog.all.find { it.id == id && (!it.isPro || isPro) }
+                ?: VisualPresetsCatalog.all.firstOrNull { !it.isPro || isPro }
+                ?: VisualPresetsCatalog.all.first()
+            ActiveVisualMode.Gpu(found)
+        }
+        else -> ActiveVisualMode.Gpu(VisualPresetsCatalog.all.first())
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -115,9 +163,15 @@ fun NowPlayingScreen(
     var showVisualSheet by remember { mutableStateOf(false) }
     var showQueueSheet by remember { mutableStateOf(false) }
     var showLyricsSheet by remember { mutableStateOf(false) }
+    var showCoverSheet by remember { mutableStateOf(false) }
     var showSleepTimerDialog by remember { mutableStateOf(false) }
+    val coverVersion by CoverArtManager.coverVersion.collectAsState()
+    val coverModel = rememberSongCoverModel(song)
     var visualMode by remember {
-        mutableStateOf<ActiveVisualMode>(ActiveVisualMode.Gpu(VisualPresetsCatalog.all.first()))
+        mutableStateOf(parseVisualModeKey(VisualPrefs.getVisualModeKey(context), isPro))
+    }
+    LaunchedEffect(visualMode) {
+        VisualPrefs.setVisualModeKey(context, visualMode.toPrefKey())
     }
     var autoChangeMode by remember {
         mutableStateOf(VisualPrefs.getAutoChangeMode(context))
@@ -223,9 +277,39 @@ fun NowPlayingScreen(
             enter = fadeIn(tween(250)),
             exit = fadeOut(tween(250))
         ) {
+            var verticalDragOffset by remember { mutableFloatStateOf(0f) }
+            val animatedDragOffset by animateFloatAsState(
+                targetValue = verticalDragOffset,
+                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                label = "playerSwipeDown"
+            )
+
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .graphicsLayer {
+                        translationY = animatedDragOffset.coerceAtLeast(0f)
+                        alpha = (1f - (animatedDragOffset / 900f)).coerceIn(0.45f, 1f)
+                    }
+                    .pointerInput(Unit) {
+                        detectVerticalDragGestures(
+                            onDragEnd = {
+                                if (verticalDragOffset > 160f) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    verticalDragOffset = 0f
+                                    onClose()
+                                } else {
+                                    verticalDragOffset = 0f
+                                }
+                            },
+                            onDragCancel = {
+                                verticalDragOffset = 0f
+                            },
+                            onVerticalDrag = { _, dragAmount ->
+                                verticalDragOffset = (verticalDragOffset + dragAmount).coerceAtLeast(0f)
+                            }
+                        )
+                    }
                     .statusBarsPadding()
                     .navigationBarsPadding()
                     .padding(horizontal = 24.dp, vertical = 12.dp),
@@ -432,11 +516,34 @@ fun NowPlayingScreen(
                         border = BorderStroke(1.dp, HairlineBorder)
                     ) {
                         AsyncImage(
-                            model = song.albumArtUri,
+                            model = coverModel,
                             contentDescription = null,
                             modifier = Modifier.fillMaxSize(),
                             contentScale = ContentScale.Crop
                         )
+                    }
+
+                    Surface(
+                        shape = CircleShape,
+                        color = ObsidianBg.copy(alpha = 0.74f),
+                        border = BorderStroke(1.dp, HairlineBorder),
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(10.dp)
+                            .size(38.dp)
+                            .clickable {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                showCoverSheet = true
+                            }
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Image,
+                                contentDescription = "Cambiar o buscar portada",
+                                tint = MaterialTheme.colorScheme.onBackground,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
 
                     if (isChristmasTheme) {
@@ -847,17 +954,84 @@ fun NowPlayingScreen(
     }
 
     if (showLyricsSheet) {
-        var lyrics by remember(song.id) { mutableStateOf<List<LyricLine>?>(null) }
-        LaunchedEffect(song.id) {
-            lyrics = loadLyricsForSong(song.path)
+        val lyricsScope = rememberCoroutineScope()
+        var lyricsResult by remember(song.id) { mutableStateOf<LyricsResult?>(null) }
+        var lyricsRefreshCounter by remember(song.id) { mutableIntStateOf(0) }
+        var sheetMode by remember(song.id) { mutableStateOf(LyricsSheetMode.VIEW) }
+        var editText by remember(song.id) { mutableStateOf("") }
+        var syncLines by remember(song.id) { mutableStateOf<List<String>>(emptyList()) }
+        var syncTimestamps by remember(song.id) { mutableStateOf<List<Long?>>(emptyList()) }
+        var syncIndex by remember(song.id) { mutableIntStateOf(0) }
+        var pendingExportText by remember(song.id) { mutableStateOf("") }
+
+        val exportLrcLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.CreateDocument("application/octet-stream")
+        ) { uri ->
+            if (uri != null && pendingExportText.isNotBlank()) {
+                val ok = runCatching {
+                    context.contentResolver.openOutputStream(uri)?.use { os ->
+                        os.write(pendingExportText.toByteArray(Charsets.UTF_8))
+                    }
+                    true
+                }.getOrDefault(false)
+                Toast.makeText(
+                    context,
+                    if (ok) "Archivo .lrc exportado" else "No se pudo exportar el .lrc",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
         }
+
+        val openGoogleLyrics: () -> Unit = {
+            val url = buildGoogleLyricsSearchUrl(song.title, song.artist)
+            runCatching {
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                context.startActivity(intent)
+            }.onFailure {
+                Toast.makeText(context, "No se encontró un navegador para abrir la búsqueda", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        val startEditMode: () -> Unit = {
+            lyricsScope.launch {
+                val savedRaw = readRawUserLyrics(context, song.id)
+                editText = savedRaw ?: lyricsResult?.lines?.joinToString("\n") { it.text }.orEmpty()
+                sheetMode = LyricsSheetMode.EDIT
+            }
+        }
+
+        val startSyncMode: () -> Unit = {
+            val plainLines = lyricsResult?.lines
+                ?.map { it.text.trim() }
+                ?.filter { it.isNotEmpty() }
+                ?: emptyList()
+            if (plainLines.isNotEmpty()) {
+                syncLines = plainLines
+                syncTimestamps = List(plainLines.size) { null }
+                syncIndex = 0
+                sheetMode = LyricsSheetMode.SYNC
+            }
+        }
+
+        LaunchedEffect(song.id, lyricsRefreshCounter) {
+            lyricsResult = null
+            lyricsResult = loadLocalLyrics(
+                context = context,
+                songPath = song.path,
+                contentUri = song.contentUri,
+                title = song.title,
+                artist = song.artist,
+                songId = song.id
+            )
+        }
+
         val listState = rememberLazyListState()
-        val activeLineIdx = remember(lyrics, currentPosition) {
-            val lines = lyrics ?: return@remember -1
+        val activeLineIdx = remember(lyricsResult, currentPosition) {
+            val lines = lyricsResult?.lines ?: return@remember -1
             lines.indexOfLast { it.timeMs != null && it.timeMs <= currentPosition }
         }
-        LaunchedEffect(activeLineIdx) {
-            if (activeLineIdx >= 0) {
+        LaunchedEffect(activeLineIdx, sheetMode) {
+            if (sheetMode == LyricsSheetMode.VIEW && activeLineIdx >= 0) {
                 listState.animateScrollToItem((activeLineIdx - 2).coerceAtLeast(0))
             }
         }
@@ -872,50 +1046,561 @@ fun NowPlayingScreen(
                     .padding(horizontal = 20.dp)
                     .padding(bottom = 28.dp)
             ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = when (sheetMode) {
+                                LyricsSheetMode.VIEW -> "Letra · ${song.title}"
+                                LyricsSheetMode.EDIT -> "Pegar / Editar letra"
+                                LyricsSheetMode.SYNC -> "Sincronizar .lrc (opcional)"
+                            },
+                            style = MaterialTheme.typography.titleLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = when (sheetMode) {
+                                LyricsSheetMode.VIEW -> lyricsResult?.source?.label ?: "Cargando..."
+                                LyricsSheetMode.EDIT -> "Pegá la letra y guardala offline para esta canción"
+                                LyricsSheetMode.SYNC -> "Tocá el botón al ritmo de la canción (${syncIndex}/${syncLines.size})"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = primary
+                        )
+                    }
+                    if (sheetMode == LyricsSheetMode.VIEW) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    startEditMode()
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Edit,
+                                    contentDescription = "Pegar o editar letra",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (!lyricsResult?.lines.isNullOrEmpty()) {
+                                IconButton(
+                                    onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        startSyncMode()
+                                    }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Timer,
+                                        contentDescription = "Sincronizar tiempos .lrc",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                IconButton(
+                                    onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        val exportContent = lyricsResult?.lines?.joinToString("\n") { line ->
+                                            if (line.timeMs != null) {
+                                                "${formatLrcTimestamp(line.timeMs)}${line.text}"
+                                            } else {
+                                                line.text
+                                            }
+                                        }.orEmpty()
+                                        if (exportContent.isNotBlank()) {
+                                            pendingExportText = exportContent
+                                            exportLrcLauncher.launch(buildExportLrcFileName(song.path, song.title))
+                                        }
+                                    }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.SaveAlt,
+                                        contentDescription = "Exportar archivo .lrc",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            IconButton(
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    openGoogleLyrics()
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Search,
+                                    contentDescription = "Buscar letra en Google",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    } else {
+                        TextButton(onClick = { sheetMode = LyricsSheetMode.VIEW }) {
+                            Text("Volver")
+                        }
+                    }
+                }
+
+                when (sheetMode) {
+                    LyricsSheetMode.EDIT -> {
+                        OutlinedTextField(
+                            value = editText,
+                            onValueChange = { editText = it },
+                            placeholder = { Text("Pegá acá la letra de la canción...") },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 200.dp, max = 320.dp)
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = { openGoogleLyrics() },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Buscar")
+                            }
+                            Button(
+                                onClick = {
+                                    lyricsScope.launch {
+                                        val ok = saveUserLyrics(context, song.id, editText)
+                                        if (ok) {
+                                            Toast.makeText(context, "Letra guardada offline", Toast.LENGTH_SHORT).show()
+                                            lyricsRefreshCounter++
+                                            sheetMode = LyricsSheetMode.VIEW
+                                        } else {
+                                            Toast.makeText(context, "Pegá algún texto antes de guardar", Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.weight(1f),
+                                colors = ButtonDefaults.buttonColors(containerColor = primary)
+                            ) {
+                                Text("Guardar letra")
+                            }
+                        }
+                    }
+
+                    LyricsSheetMode.SYNC -> {
+                        val currentSyncLine = syncLines.getOrNull(syncIndex)
+                        Surface(
+                            color = SurfaceLevel2,
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, HairlineBorder),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(14.dp)) {
+                                Text(
+                                    text = currentSyncLine ?: "¡Todas las líneas marcadas!",
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (currentSyncLine != null) primary else MaterialTheme.colorScheme.onSurface
+                                )
+                                syncLines.getOrNull(syncIndex + 1)?.let { nextLine ->
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text(
+                                        text = "Siguiente: $nextLine",
+                                        fontSize = 13.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Button(
+                            onClick = {
+                                if (syncIndex < syncLines.size) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    val updated = syncTimestamps.toMutableList()
+                                    updated[syncIndex] = currentPosition
+                                    syncTimestamps = updated
+                                    syncIndex++
+                                }
+                            },
+                            enabled = syncIndex < syncLines.size,
+                            modifier = Modifier.fillMaxWidth().height(52.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = primary)
+                        ) {
+                            Icon(Icons.Rounded.Timer, contentDescription = null)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = if (syncIndex < syncLines.size) "Marcar línea actual" else "Sincronización completa",
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    if (syncIndex > 0) {
+                                        val prev = syncIndex - 1
+                                        val updated = syncTimestamps.toMutableList()
+                                        updated[prev] = null
+                                        syncTimestamps = updated
+                                        syncIndex = prev
+                                    }
+                                },
+                                enabled = syncIndex > 0,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("Deshacer")
+                            }
+                            Button(
+                                onClick = {
+                                    val lrcText = syncLines.mapIndexed { idx, text ->
+                                        val ts = syncTimestamps.getOrNull(idx)
+                                        if (ts != null) "${formatLrcTimestamp(ts)}$text" else text
+                                    }.joinToString("\n")
+                                    lyricsScope.launch {
+                                        if (saveUserLyrics(context, song.id, lrcText)) {
+                                            Toast.makeText(context, ".lrc sincronizado guardado", Toast.LENGTH_SHORT).show()
+                                            lyricsRefreshCounter++
+                                            sheetMode = LyricsSheetMode.VIEW
+                                        }
+                                    }
+                                },
+                                enabled = syncTimestamps.any { it != null },
+                                modifier = Modifier.weight(1f),
+                                colors = ButtonDefaults.buttonColors(containerColor = primary)
+                            ) {
+                                Text("Guardar .lrc")
+                            }
+                        }
+                    }
+
+                    LyricsSheetMode.VIEW -> {
+                        val loaded = lyricsResult
+                        when {
+                            loaded == null -> {
+                                Box(
+                                    modifier = Modifier.fillMaxWidth().height(180.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    CircularProgressIndicator(color = primary)
+                                }
+                            }
+                            loaded.lines.isEmpty() -> {
+                                Box(
+                                    modifier = Modifier.fillMaxWidth().height(230.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text(
+                                            text = "No se encontró letra para esta canción.\nPodés pegarla manualmente o buscarla en Google.\n(Si tenés archivos .lrc, autorizá tu carpeta en Ajustes → Letras .lrc)",
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            style = MaterialTheme.typography.bodyMedium
+                                        )
+                                        Spacer(modifier = Modifier.height(14.dp))
+                                        Button(
+                                            onClick = {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                startEditMode()
+                                            },
+                                            colors = ButtonDefaults.buttonColors(containerColor = primary)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Edit,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text("Pegar / Agregar letra")
+                                        }
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                        OutlinedButton(
+                                            onClick = {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                openGoogleLyrics()
+                                            }
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Search,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text("Buscar letra en Google")
+                                        }
+                                    }
+                                }
+                            }
+                            else -> {
+                                LazyColumn(
+                                    state = listState,
+                                    modifier = Modifier.heightIn(max = 420.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    itemsIndexed(loaded.lines) { idx, line ->
+                                        val isCurrent = loaded.isSynced && idx == activeLineIdx
+                                        Text(
+                                            text = line.text,
+                                            fontSize = if (isCurrent) 19.sp else 16.sp,
+                                            fontWeight = if (isCurrent) FontWeight.ExtraBold else FontWeight.Medium,
+                                            color = if (isCurrent) primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showCoverSheet) {
+        val coverScope = rememberCoroutineScope()
+        var searchQuery by remember(song.id) {
+            mutableStateOf(CoverArtManager.buildDefaultQuery(song.title, song.artist))
+        }
+        var isSearching by remember(song.id) { mutableStateOf(false) }
+        var candidates by remember(song.id) { mutableStateOf<List<OnlineCoverCandidate>>(emptyList()) }
+        var hasSearched by remember(song.id) { mutableStateOf(false) }
+        var applyingCoverUrl by remember(song.id) { mutableStateOf<String?>(null) }
+        val hasCustom = remember(song.id, coverVersion) {
+            CoverArtManager.hasCustomCover(context, song.id)
+        }
+
+        val galleryLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.PickVisualMedia()
+        ) { uri ->
+            if (uri != null) {
+                coverScope.launch {
+                    applyingCoverUrl = "gallery"
+                    val ok = CoverArtManager.saveCoverFromUri(context, song.id, uri)
+                    applyingCoverUrl = null
+                    Toast.makeText(
+                        context,
+                        if (ok) "Portada aplicada ✓" else "No se pudo cargar la imagen",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    if (ok) showCoverSheet = false
+                }
+            }
+        }
+
+        ModalBottomSheet(
+            onDismissRequest = { showCoverSheet = false },
+            containerColor = MaterialTheme.colorScheme.surface
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 Text(
-                    text = "Letra · ${song.title}",
+                    text = "Portada · ${song.title}",
                     style = MaterialTheme.typography.titleLarge,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(bottom = 12.dp)
+                    overflow = TextOverflow.Ellipsis
                 )
-                val loaded = lyrics
+
+                if (applyingCoverUrl != null) {
+                    Surface(
+                        color = primary.copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, primary.copy(alpha = 0.4f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            CircularProgressIndicator(
+                                color = primary,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = "Descargando y aplicando portada...",
+                                color = MaterialTheme.colorScheme.onSurface,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Button(
+                        onClick = {
+                            galleryLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColors(containerColor = primary)
+                    ) {
+                        Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Galería", fontWeight = FontWeight.Bold)
+                    }
+                    if (hasCustom) {
+                        OutlinedButton(
+                            onClick = {
+                                CoverArtManager.removeCustomCover(context, song.id)
+                                Toast.makeText(context, "Portada original restablecida", Toast.LENGTH_SHORT).show()
+                                showCoverSheet = false
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Restablecer")
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        label = { Text("Buscar portada en internet") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    FilledTonalButton(
+                        onClick = {
+                            coverScope.launch {
+                                isSearching = true
+                                hasSearched = true
+                                candidates = CoverArtManager.searchOnlineCovers(searchQuery)
+                                isSearching = false
+                            }
+                        },
+                        enabled = !isSearching && searchQuery.isNotBlank()
+                    ) {
+                        Icon(Icons.Rounded.Search, contentDescription = "Buscar")
+                    }
+                }
+
+                val hasValidAlbum = song.album.isNotBlank() &&
+                    !song.album.equals("Álbum Desconocido", ignoreCase = true) &&
+                    !song.album.equals("<unknown>", ignoreCase = true)
+                if (hasValidAlbum) {
+                    AssistChip(
+                        onClick = {
+                            val albumQuery = CoverArtManager.buildDefaultQuery(song.album, song.artist)
+                            searchQuery = albumQuery
+                            coverScope.launch {
+                                isSearching = true
+                                hasSearched = true
+                                candidates = CoverArtManager.searchOnlineCovers(albumQuery)
+                                isSearching = false
+                            }
+                        },
+                        label = {
+                            Text(
+                                text = "Buscar por álbum: ${song.album}",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    )
+                }
+
                 when {
-                    loaded == null -> {
+                    isSearching -> {
                         Box(
-                            modifier = Modifier.fillMaxWidth().height(180.dp),
+                            modifier = Modifier.fillMaxWidth().height(160.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             CircularProgressIndicator(color = primary)
                         }
                     }
-                    loaded.isEmpty() -> {
-                        Box(
-                            modifier = Modifier.fillMaxWidth().height(180.dp),
-                            contentAlignment = Alignment.Center
+                    candidates.isNotEmpty() -> {
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(3),
+                            modifier = Modifier.heightIn(max = 300.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text(
-                                text = "No se encontró archivo .lrc junto a esta canción.",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                    else -> {
-                        LazyColumn(
-                            state = listState,
-                            modifier = Modifier.heightIn(max = 420.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            itemsIndexed(loaded) { idx, line ->
-                                val isCurrent = idx == activeLineIdx
-                                Text(
-                                    text = line.text,
-                                    fontSize = if (isCurrent) 19.sp else 16.sp,
-                                    fontWeight = if (isCurrent) FontWeight.ExtraBold else FontWeight.Medium,
-                                    color = if (isCurrent) primary else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                            items(candidates) { candidate ->
+                                val isApplyingThis = applyingCoverUrl == candidate.highResUrl
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(
+                                        width = if (isApplyingThis) 2.dp else 1.dp,
+                                        color = if (isApplyingThis) primary else HairlineBorder
+                                    ),
+                                    modifier = Modifier
+                                        .aspectRatio(1f)
+                                        .clickable(enabled = applyingCoverUrl == null) {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            applyingCoverUrl = candidate.highResUrl
+                                            Toast.makeText(
+                                                context,
+                                                "Descargando portada...",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                            coverScope.launch {
+                                                val ok = CoverArtManager.saveCoverFromUrl(
+                                                    context,
+                                                    song.id,
+                                                    candidate.highResUrl
+                                                )
+                                                applyingCoverUrl = null
+                                                Toast.makeText(
+                                                    context,
+                                                    if (ok) "Portada aplicada ✓" else "Error al descargar portada",
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                                if (ok) showCoverSheet = false
+                                            }
+                                        }
+                                ) {
+                                    Box(modifier = Modifier.fillMaxSize()) {
+                                        AsyncImage(
+                                            model = candidate.previewUrl,
+                                            contentDescription = candidate.title,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                        if (isApplyingThis) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .background(ObsidianBg.copy(alpha = 0.65f)),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                CircularProgressIndicator(
+                                                    color = primary,
+                                                    strokeWidth = 2.5.dp,
+                                                    modifier = Modifier.size(28.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
+                    }
+                    hasSearched -> {
+                        Text(
+                            text = "No se encontraron portadas para esa búsqueda. Probá editando el título o artista.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall
+                        )
                     }
                 }
             }

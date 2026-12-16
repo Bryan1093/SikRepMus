@@ -1,5 +1,14 @@
 package com.example.sikrepmus.ui.screens
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -15,7 +24,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.PlaylistPlay
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Sort
 import androidx.compose.material3.*
@@ -56,8 +67,12 @@ fun LibraryScreen(
     isChristmasTheme: Boolean = false,
     onSongClick: (Song) -> Unit,
     onPlayPlaylistSong: (List<Song>, Song) -> Unit = { _, s -> onSongClick(s) },
+    onPlayListInOrder: (List<Song>) -> Unit = {},
+    onShuffleList: (List<Song>) -> Unit = {},
     onMiniPlayerClick: () -> Unit,
     onPlayPauseClick: () -> Unit,
+    onPreviousClick: () -> Unit = {},
+    onNextClick: () -> Unit = {},
     currentPosition: Long = 0L,
     totalDuration: Long = 0L,
     onSongInfoClick: (Song) -> Unit = {},
@@ -78,8 +93,19 @@ fun LibraryScreen(
     var filterValue by remember(initialFilterValue) { mutableStateOf(initialFilterValue) }
     var selectedPlaylistId by remember { mutableStateOf<Long?>(null) }
     var showSortMenu by remember { mutableStateOf(false) }
+    var showLibrarySearch by remember { mutableStateOf(false) }
+    var libraryQuery by remember { mutableStateOf("") }
     var showNewPlaylistDialog by remember { mutableStateOf(false) }
     var newPlaylistName by remember { mutableStateOf("") }
+
+    val displayedSongs = remember(songs, libraryQuery) {
+        if (libraryQuery.isBlank()) songs
+        else songs.filter {
+            it.title.contains(libraryQuery, ignoreCase = true) ||
+                it.artist.contains(libraryQuery, ignoreCase = true) ||
+                it.album.contains(libraryQuery, ignoreCase = true)
+        }
+    }
 
     val pagerState = rememberPagerState(pageCount = { libraryTabs.size })
     val scope = rememberCoroutineScope()
@@ -117,12 +143,29 @@ fun LibraryScreen(
         )
     }
 
+    BackHandler(enabled = currentSubScreen == "FilteredList") {
+        currentSubScreen = "Main"
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        if (currentSubScreen == "FilteredList") {
+        AnimatedContent(
+            targetState = currentSubScreen,
+            transitionSpec = {
+                if (targetState == "FilteredList") {
+                    (fadeIn(tween(240)) + scaleIn(initialScale = 0.92f, animationSpec = tween(240))) togetherWith
+                        (fadeOut(tween(180)) + scaleOut(targetScale = 1.06f, animationSpec = tween(180)))
+                } else {
+                    (fadeIn(tween(240)) + scaleIn(initialScale = 1.06f, animationSpec = tween(240))) togetherWith
+                        (fadeOut(tween(180)) + scaleOut(targetScale = 0.92f, animationSpec = tween(180)))
+                }
+            },
+            label = "libraryZoomTransition"
+        ) { subScreen ->
+        if (subScreen == "FilteredList") {
             val filteredSongs = when (filterType) {
                 "Album" -> songs.filter { it.album == filterValue }
                 "Artist" -> songs.filter { it.artist == filterValue }
@@ -140,12 +183,15 @@ fun LibraryScreen(
                 title = filterValue ?: "Biblioteca",
                 showTopBar = true,
                 showMiniPlayer = true,
+                showPlaybackHeader = true,
                 isChristmasTheme = isChristmasTheme,
-                onSongClick = { song ->
-                    if (filterType == "Playlist") onPlayPlaylistSong(filteredSongs, song) else onSongClick(song)
-                },
+                onSongClick = { song -> onPlayPlaylistSong(filteredSongs, song) },
+                onPlayAll = { onPlayListInOrder(filteredSongs) },
+                onShuffleAll = { onShuffleList(filteredSongs) },
                 onMiniPlayerClick = onMiniPlayerClick,
                 onPlayPauseClick = onPlayPauseClick,
+                onPreviousClick = onPreviousClick,
+                onNextClick = onNextClick,
                 onSongInfoClick = onSongInfoClick,
                 onToggleFavorite = onToggleFavorite,
                 onPlayNext = onPlayNext,
@@ -155,6 +201,7 @@ fun LibraryScreen(
                 onBack = { currentSubScreen = "Main" }
             )
         } else {
+            Box(modifier = Modifier.fillMaxSize()) {
             Column(modifier = Modifier.fillMaxSize()) {
                 // Editorial Header
                 Row(
@@ -178,6 +225,18 @@ fun LibraryScreen(
                     }
 
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            onClick = {
+                                showLibrarySearch = !showLibrarySearch
+                                if (!showLibrarySearch) libraryQuery = ""
+                            }
+                        ) {
+                            Icon(
+                                imageVector = if (showLibrarySearch) Icons.Rounded.Close else Icons.Rounded.Search,
+                                contentDescription = "Buscar en biblioteca",
+                                tint = if (showLibrarySearch) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground
+                            )
+                        }
                         Box {
                             IconButton(onClick = { showSortMenu = true }) {
                                 Icon(
@@ -211,30 +270,40 @@ fun LibraryScreen(
                                 }
                             }
                         }
-
-                        if (songs.isNotEmpty()) {
-                            FilledTonalButton(
-                                onClick = { onSongClick(songs.random()) },
-                                shape = RoundedCornerShape(50),
-                                colors = ButtonDefaults.filledTonalButtonColors(
-                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                    contentColor = MaterialTheme.colorScheme.primary
-                                ),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
-                            ) {
-                                Icon(
-                                    Icons.Rounded.Shuffle,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = "Aleatorio",
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
                     }
+                }
+
+                AnimatedVisibility(visible = showLibrarySearch) {
+                    OutlinedTextField(
+                        value = libraryQuery,
+                        onValueChange = { libraryQuery = it },
+                        placeholder = { Text("Buscar canción, artista o álbum...") },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Rounded.Search,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        },
+                        trailingIcon = {
+                            if (libraryQuery.isNotEmpty()) {
+                                IconButton(onClick = { libraryQuery = "" }) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Limpiar")
+                                }
+                            }
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = SurfaceLevel1,
+                            unfocusedContainerColor = SurfaceLevel1,
+                            focusedBorderColor = MaterialTheme.colorScheme.primary,
+                            unfocusedBorderColor = HairlineBorder
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                    )
                 }
 
                 // Pill Tabs synced with HorizontalPager
@@ -279,13 +348,16 @@ fun LibraryScreen(
                 ) { page ->
                     when (page) {
                         0 -> MusicListScreen(
-                            songs = songs,
+                            songs = displayedSongs,
                             currentSong = currentSong,
                             isPlaying = isPlaying,
                             showTopBar = false,
                             showMiniPlayer = false,
+                            showPlaybackHeader = true,
                             isChristmasTheme = isChristmasTheme,
-                            onSongClick = onSongClick,
+                            onSongClick = { onPlayPlaylistSong(displayedSongs, it) },
+                            onPlayAll = { onPlayListInOrder(displayedSongs) },
+                            onShuffleAll = { onShuffleList(displayedSongs) },
                             onSongInfoClick = onSongInfoClick,
                             onToggleFavorite = onToggleFavorite,
                             onPlayNext = onPlayNext,
@@ -305,7 +377,7 @@ fun LibraryScreen(
                             onDeletePlaylist = onDeletePlaylist
                         )
                         2 -> AlbumsScreen(
-                            songs = songs,
+                            songs = displayedSongs,
                             showTopBar = false,
                             onAlbumClick = {
                                 filterType = "Album"
@@ -315,7 +387,7 @@ fun LibraryScreen(
                             onBack = {}
                         )
                         3 -> ArtistsScreen(
-                            songs = songs,
+                            songs = displayedSongs,
                             showTopBar = false,
                             onArtistClick = {
                                 filterType = "Artist"
@@ -325,7 +397,7 @@ fun LibraryScreen(
                             onBack = {}
                         )
                         4 -> FoldersScreen(
-                            songs = songs,
+                            songs = displayedSongs,
                             showTopBar = false,
                             onFolderClick = {
                                 filterType = "Folder"
@@ -335,7 +407,7 @@ fun LibraryScreen(
                             onBack = {}
                         )
                         5 -> GenresScreen(
-                            songs = songs,
+                            songs = displayedSongs,
                             showTopBar = false,
                             onGenreClick = {
                                 filterType = "Genre"
@@ -344,36 +416,50 @@ fun LibraryScreen(
                             },
                             onBack = {}
                         )
-                        6 -> MusicListScreen(
-                            songs = songs.filter { it.isFavorite },
-                            currentSong = currentSong,
-                            isPlaying = isPlaying,
-                            showTopBar = false,
-                            showMiniPlayer = false,
-                            isChristmasTheme = isChristmasTheme,
-                            onSongClick = onSongClick,
-                            onSongInfoClick = onSongInfoClick,
-                            onToggleFavorite = onToggleFavorite,
-                            onPlayNext = onPlayNext,
-                            onAddToQueue = onAddToQueue,
-                            onAddToPlaylist = onAddToPlaylist,
-                            onDeleteSong = onDeleteSong
-                        )
-                        7 -> MusicListScreen(
-                            songs = songs.sortedByDescending { it.dateAdded },
-                            currentSong = currentSong,
-                            isPlaying = isPlaying,
-                            showTopBar = false,
-                            showMiniPlayer = false,
-                            isChristmasTheme = isChristmasTheme,
-                            onSongClick = onSongClick,
-                            onSongInfoClick = onSongInfoClick,
-                            onToggleFavorite = onToggleFavorite,
-                            onPlayNext = onPlayNext,
-                            onAddToQueue = onAddToQueue,
-                            onAddToPlaylist = onAddToPlaylist,
-                            onDeleteSong = onDeleteSong
-                        )
+                        6 -> {
+                            val favoriteSongs = remember(displayedSongs) { displayedSongs.filter { it.isFavorite } }
+                            MusicListScreen(
+                                songs = favoriteSongs,
+                                currentSong = currentSong,
+                                isPlaying = isPlaying,
+                                showTopBar = false,
+                                showMiniPlayer = false,
+                                showPlaybackHeader = true,
+                                isChristmasTheme = isChristmasTheme,
+                                onSongClick = { onPlayPlaylistSong(favoriteSongs, it) },
+                                onPlayAll = { onPlayListInOrder(favoriteSongs) },
+                                onShuffleAll = { onShuffleList(favoriteSongs) },
+                                onSongInfoClick = onSongInfoClick,
+                                onToggleFavorite = onToggleFavorite,
+                                onPlayNext = onPlayNext,
+                                onAddToQueue = onAddToQueue,
+                                onAddToPlaylist = onAddToPlaylist,
+                                onDeleteSong = onDeleteSong
+                            )
+                        }
+                        7 -> {
+                            val recentSongs = remember(displayedSongs) {
+                                displayedSongs.sortedByDescending { it.dateAdded }.take(75)
+                            }
+                            MusicListScreen(
+                                songs = recentSongs,
+                                currentSong = currentSong,
+                                isPlaying = isPlaying,
+                                showTopBar = false,
+                                showMiniPlayer = false,
+                                showPlaybackHeader = true,
+                                isChristmasTheme = isChristmasTheme,
+                                onSongClick = { onPlayPlaylistSong(recentSongs, it) },
+                                onPlayAll = { onPlayListInOrder(recentSongs) },
+                                onShuffleAll = { onShuffleList(recentSongs) },
+                                onSongInfoClick = onSongInfoClick,
+                                onToggleFavorite = onToggleFavorite,
+                                onPlayNext = onPlayNext,
+                                onAddToQueue = onAddToQueue,
+                                onAddToPlaylist = onAddToPlaylist,
+                                onDeleteSong = onDeleteSong
+                            )
+                        }
                     }
                 }
             }
@@ -388,12 +474,16 @@ fun LibraryScreen(
                     progress = progress,
                     isChristmasTheme = isChristmasTheme,
                     onPlayPauseClick = onPlayPauseClick,
+                    onPreviousClick = onPreviousClick,
+                    onNextClick = onNextClick,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .padding(14.dp)
                         .clickable { onMiniPlayerClick() }
                 )
             }
+            }
+        }
         }
     }
 }

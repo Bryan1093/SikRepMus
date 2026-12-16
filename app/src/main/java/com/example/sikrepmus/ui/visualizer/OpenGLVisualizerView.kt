@@ -53,6 +53,7 @@ enum class VisualAutoChangeMode(val id: String, val label: String, val intervalS
 object VisualPrefs {
     private const val PREFS_NAME = "sikrepmus_visual_prefs"
     private const val KEY_AUTO_MODE = "visual_auto_change_mode"
+    private const val KEY_VISUAL_MODE = "visual_mode_key"
 
     fun getAutoChangeMode(context: Context): VisualAutoChangeMode {
         val sp = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -64,6 +65,19 @@ object VisualPrefs {
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_AUTO_MODE, mode.id)
+            .apply()
+    }
+
+    fun getVisualModeKey(context: Context): String {
+        val sp = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val defaultId = VisualPresetsCatalog.all.first().id
+        return sp.getString(KEY_VISUAL_MODE, "gpu:$defaultId") ?: "gpu:$defaultId"
+    }
+
+    fun setVisualModeKey(context: Context, key: String) {
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_VISUAL_MODE, key)
             .apply()
     }
 }
@@ -179,12 +193,18 @@ fun OpenGLMusicVisualizer(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
+            view?.onPause()
+            view?.visibility = android.view.View.GONE
         }
     }
 
     AndroidView(
         modifier = modifier,
         factory = { context ->
+            val cA = if (preset.useArtworkColor) accentColor else Color(preset.colorA)
+            val cB = Color(preset.colorB)
+            renderer.setPreset(preset, cA, cB)
+            renderer.setPlaying(isPlaying)
             GLSurfaceView(context).apply {
                 setEGLContextClientVersion(2)
                 setRenderer(renderer)
@@ -192,7 +212,8 @@ fun OpenGLMusicVisualizer(
                 glSurfaceView = this
             }
         },
-        update = {
+        update = { view ->
+            view.visibility = android.view.View.VISIBLE
             val cA = if (preset.useArtworkColor) accentColor else Color(preset.colorA)
             val cB = Color(preset.colorB)
             renderer.setPreset(preset, cA, cB)
