@@ -67,6 +67,21 @@ object LyricsPrefs {
             .putLong(KEY_OFFSET_MS, clamped)
             .apply()
     }
+
+    fun getSongOffsetMs(context: Context, songId: Long): Long {
+        if (songId < 0L) return 0L
+        val sp = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return sp.getLong("song_offset_$songId", 0L).coerceIn(MIN_OFFSET_MS, MAX_OFFSET_MS)
+    }
+
+    fun setSongOffsetMs(context: Context, songId: Long, valueMs: Long) {
+        if (songId < 0L) return
+        val clamped = valueMs.coerceIn(MIN_OFFSET_MS, MAX_OFFSET_MS)
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putLong("song_offset_$songId", clamped)
+            .apply()
+    }
 }
 
 fun parseLrcContent(rawContent: String): List<LyricLine> {

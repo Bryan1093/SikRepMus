@@ -200,7 +200,7 @@ class MusicViewModel(
         viewModelScope.launch {
             while (isPlaying.value) {
                 currentPosition.longValue = mediaController?.currentPosition?.coerceAtLeast(0L) ?: 0L
-                delay(1000)
+                delay(100)
             }
         }
     }

@@ -43,6 +43,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -184,6 +185,34 @@ fun NowPlayingScreen(
         mutableStateOf(VisualPrefs.getFavoritePresetIds(context))
     }
     var isImmersiveVisuals by remember { mutableStateOf(false) }
+    var showImmersiveLyrics by remember { mutableStateOf(true) }
+
+    var lyricsResult by remember(song.id) { mutableStateOf<LyricsResult?>(null) }
+    var lyricsRefreshCounter by remember(song.id) { mutableIntStateOf(0) }
+    val globalLyricsOffsetMs by LyricsPrefs.offsetMs.collectAsState()
+    var songLyricsOffsetMs by remember(song.id) {
+        mutableLongStateOf(LyricsPrefs.getSongOffsetMs(context, song.id))
+    }
+    LaunchedEffect(Unit) {
+        LyricsPrefs.init(context)
+    }
+    LaunchedEffect(song.id, lyricsRefreshCounter) {
+        lyricsResult = null
+        lyricsResult = loadLocalLyrics(
+            context = context,
+            songPath = song.path,
+            contentUri = song.contentUri,
+            title = song.title,
+            artist = song.artist,
+            songId = song.id
+        )
+    }
+    val totalLyricsOffsetMs = globalLyricsOffsetMs + songLyricsOffsetMs
+    val effectiveLyricsPosition = (currentPosition + totalLyricsOffsetMs).coerceAtLeast(0L)
+    val activeLyricIdx = remember(lyricsResult, effectiveLyricsPosition) {
+        val lines = lyricsResult?.lines ?: return@remember -1
+        lines.indexOfLast { it.timeMs != null && it.timeMs <= effectiveLyricsPosition }
+    }
 
     val gpuPreset = (visualMode as? ActiveVisualMode.Gpu)?.preset
 
@@ -845,6 +874,98 @@ fun NowPlayingScreen(
                 }
             }
         }
+
+        // Fullscreen Visuals + Beat-Reactive Synced Lyrics Overlay
+        AnimatedVisibility(
+            visible = isImmersiveVisuals,
+            enter = fadeIn(tween(300)),
+            exit = fadeOut(tween(200))
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .padding(24.dp)
+            ) {
+                if (lyricsResult?.isSynced == true) {
+                    IconButton(
+                        onClick = { showImmersiveLyrics = !showImmersiveLyrics },
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .background(ObsidianBg.copy(alpha = 0.45f), CircleShape)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Lyrics,
+                            contentDescription = "Mostrar u ocultar letra",
+                            tint = if (showImmersiveLyrics) primary else Color.White.copy(alpha = 0.7f)
+                        )
+                    }
+                }
+
+                val syncedLines = lyricsResult?.lines
+                if (showImmersiveLyrics && lyricsResult?.isSynced == true && syncedLines != null && activeLyricIdx >= 0) {
+                    val bassPulseScale by animateFloatAsState(
+                        targetValue = if (isPlaying) 1f + (visualizerData.bass * 0.08f).coerceIn(0f, 0.10f) else 1f,
+                        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+                        label = "immersiveLyricPulse"
+                    )
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .fillMaxWidth()
+                            .background(
+                                ObsidianBg.copy(alpha = 0.34f),
+                                RoundedCornerShape(22.dp)
+                            )
+                            .padding(horizontal = 20.dp, vertical = 22.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        syncedLines.getOrNull(activeLyricIdx - 1)?.let { prev ->
+                            Text(
+                                text = prev.text,
+                                color = Color.White.copy(alpha = 0.48f),
+                                fontSize = 15.sp,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        syncedLines.getOrNull(activeLyricIdx)?.let { active ->
+                            Text(
+                                text = active.text,
+                                color = Color.White,
+                                fontSize = 24.sp,
+                                fontWeight = FontWeight.Black,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.graphicsLayer {
+                                    scaleX = bassPulseScale
+                                    scaleY = bassPulseScale
+                                }
+                            )
+                        }
+                        syncedLines.getOrNull(activeLyricIdx + 1)?.let { next ->
+                            Text(
+                                text = next.text,
+                                color = Color.White.copy(alpha = 0.56f),
+                                fontSize = 16.sp,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
+                Text(
+                    text = "Tocá para salir",
+                    color = Color.White.copy(alpha = 0.55f),
+                    fontSize = 11.sp,
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                )
+            }
+        }
     }
 
     if (showSleepTimerDialog) {
@@ -986,8 +1107,6 @@ fun NowPlayingScreen(
 
     if (showLyricsSheet) {
         val lyricsScope = rememberCoroutineScope()
-        var lyricsResult by remember(song.id) { mutableStateOf<LyricsResult?>(null) }
-        var lyricsRefreshCounter by remember(song.id) { mutableIntStateOf(0) }
         var sheetMode by remember(song.id) { mutableStateOf(LyricsSheetMode.VIEW) }
         var editText by remember(song.id) { mutableStateOf("") }
         var syncLines by remember(song.id) { mutableStateOf<List<String>>(emptyList()) }
@@ -1044,32 +1163,10 @@ fun NowPlayingScreen(
             }
         }
 
-        val lyricsOffsetMs by LyricsPrefs.offsetMs.collectAsState()
-        LaunchedEffect(Unit) {
-            LyricsPrefs.init(context)
-        }
-
-        LaunchedEffect(song.id, lyricsRefreshCounter) {
-            lyricsResult = null
-            lyricsResult = loadLocalLyrics(
-                context = context,
-                songPath = song.path,
-                contentUri = song.contentUri,
-                title = song.title,
-                artist = song.artist,
-                songId = song.id
-            )
-        }
-
         val listState = rememberLazyListState()
-        val effectivePosition = (currentPosition + lyricsOffsetMs).coerceAtLeast(0L)
-        val activeLineIdx = remember(lyricsResult, effectivePosition) {
-            val lines = lyricsResult?.lines ?: return@remember -1
-            lines.indexOfLast { it.timeMs != null && it.timeMs <= effectivePosition }
-        }
-        LaunchedEffect(activeLineIdx, sheetMode) {
-            if (sheetMode == LyricsSheetMode.VIEW && activeLineIdx >= 0) {
-                listState.animateScrollToItem((activeLineIdx - 2).coerceAtLeast(0))
+        LaunchedEffect(activeLyricIdx, sheetMode) {
+            if (sheetMode == LyricsSheetMode.VIEW && activeLyricIdx >= 0) {
+                listState.animateScrollToItem((activeLyricIdx - 2).coerceAtLeast(0))
             }
         }
 
@@ -1105,9 +1202,9 @@ fun NowPlayingScreen(
                             text = when (sheetMode) {
                                 LyricsSheetMode.VIEW -> {
                                     val base = lyricsResult?.source?.label ?: "Cargando..."
-                                    if (lyricsResult?.isSynced == true && lyricsOffsetMs != 0L) {
-                                        val sign = if (lyricsOffsetMs > 0L) "+" else ""
-                                        "$base · ${sign}${lyricsOffsetMs} ms"
+                                    if (lyricsResult?.isSynced == true && totalLyricsOffsetMs != 0L) {
+                                        val sign = if (totalLyricsOffsetMs > 0L) "+" else ""
+                                        "$base · ${sign}${totalLyricsOffsetMs} ms"
                                     } else {
                                         base
                                     }
@@ -1266,7 +1363,7 @@ fun NowPlayingScreen(
                                 if (syncIndex < syncLines.size) {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     val updated = syncTimestamps.toMutableList()
-                                    updated[syncIndex] = currentPosition
+                                    updated[syncIndex] = (currentPosition - 180L).coerceAtLeast(0L)
                                     syncTimestamps = updated
                                     syncIndex++
                                 }
@@ -1278,9 +1375,46 @@ fun NowPlayingScreen(
                             Icon(Icons.Rounded.Timer, contentDescription = null)
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = if (syncIndex < syncLines.size) "Marcar línea actual" else "Sincronización completa",
+                                text = if (syncIndex < syncLines.size) "Marcar línea actual (-180 ms)" else "Sincronización completa",
                                 fontWeight = FontWeight.Bold
                             )
+                        }
+                        if (syncIndex > 0) {
+                            val lastIdx = syncIndex - 1
+                            val lastTs = syncTimestamps.getOrNull(lastIdx) ?: 0L
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Última: ${formatLrcTimestamp(lastTs)}",
+                                    style = MonoTabularStyle.copy(fontSize = 12.sp),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                OutlinedButton(
+                                    onClick = {
+                                        val updated = syncTimestamps.toMutableList()
+                                        updated[lastIdx] = (lastTs - 100L).coerceAtLeast(0L)
+                                        syncTimestamps = updated
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                ) {
+                                    Text("-0.1s", style = MonoTabularStyle.copy(fontSize = 11.sp))
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        val updated = syncTimestamps.toMutableList()
+                                        updated[lastIdx] = lastTs + 100L
+                                        syncTimestamps = updated
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                ) {
+                                    Text("+0.1s", style = MonoTabularStyle.copy(fontSize = 11.sp))
+                                }
+                            }
                         }
                         Spacer(modifier = Modifier.height(10.dp))
                         Row(
@@ -1383,12 +1517,61 @@ fun NowPlayingScreen(
                             }
                             else -> {
                                 if (loaded.isSynced) {
-                                    Text(
-                                        text = "Tocá cualquier verso para saltar a ese momento",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(bottom = 8.dp)
-                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(bottom = 8.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Tocá un verso para saltar",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = if (songLyricsOffsetMs > 0L) "+${songLyricsOffsetMs}ms" else "${songLyricsOffsetMs}ms",
+                                                style = MonoTabularStyle.copy(fontSize = 11.sp),
+                                                color = primary
+                                            )
+                                            OutlinedButton(
+                                                onClick = {
+                                                    val next = (songLyricsOffsetMs - 100L).coerceIn(LyricsPrefs.MIN_OFFSET_MS, LyricsPrefs.MAX_OFFSET_MS)
+                                                    songLyricsOffsetMs = next
+                                                    LyricsPrefs.setSongOffsetMs(context, song.id, next)
+                                                },
+                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                                modifier = Modifier.height(28.dp)
+                                            ) {
+                                                Text("-0.1s", style = MonoTabularStyle.copy(fontSize = 10.sp))
+                                            }
+                                            OutlinedButton(
+                                                onClick = {
+                                                    songLyricsOffsetMs = 0L
+                                                    LyricsPrefs.setSongOffsetMs(context, song.id, 0L)
+                                                },
+                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                                modifier = Modifier.height(28.dp)
+                                            ) {
+                                                Text("0", style = MonoTabularStyle.copy(fontSize = 10.sp))
+                                            }
+                                            OutlinedButton(
+                                                onClick = {
+                                                    val next = (songLyricsOffsetMs + 100L).coerceIn(LyricsPrefs.MIN_OFFSET_MS, LyricsPrefs.MAX_OFFSET_MS)
+                                                    songLyricsOffsetMs = next
+                                                    LyricsPrefs.setSongOffsetMs(context, song.id, next)
+                                                },
+                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                                modifier = Modifier.height(28.dp)
+                                            ) {
+                                                Text("+0.1s", style = MonoTabularStyle.copy(fontSize = 10.sp))
+                                            }
+                                        }
+                                    }
                                 }
                                 LazyColumn(
                                     state = listState,
@@ -1396,7 +1579,7 @@ fun NowPlayingScreen(
                                     verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     itemsIndexed(loaded.lines) { idx, line ->
-                                        val isCurrent = loaded.isSynced && idx == activeLineIdx
+                                        val isCurrent = loaded.isSynced && idx == activeLyricIdx
                                         val lineTimeMs = line.timeMs
                                         Text(
                                             text = line.text,
@@ -1409,7 +1592,7 @@ fun NowPlayingScreen(
                                                 .then(
                                                     if (lineTimeMs != null) {
                                                         Modifier.clickable {
-                                                            val targetMs = (lineTimeMs - lyricsOffsetMs).coerceAtLeast(0L)
+                                                            val targetMs = (lineTimeMs - totalLyricsOffsetMs).coerceAtLeast(0L)
                                                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                             onSeek(targetMs)
                                                         }
