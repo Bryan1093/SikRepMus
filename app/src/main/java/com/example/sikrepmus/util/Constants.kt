@@ -15,6 +15,6 @@ object Constants {
     const val DATABASE_NAME = "sikrepmus_db"
     const val PREFERENCES_NAME = "sikrepmus_prefs"
 
-    // Deezer search defaults
+    // Search defaults
     const val DEFAULT_SEARCH_LIMIT = 25
 }

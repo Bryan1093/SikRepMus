@@ -358,7 +358,7 @@ object CoverArtManager {
 
             appendUnique(searchItunes(trimmed, entity = "album", limit = 20))
             appendUnique(searchItunes(trimmed, entity = "song", limit = 20))
-            appendUnique(searchDeezer(trimmed, limit = 20))
+            appendUnique(searchCoverArtArchive(trimmed, limit = 10))
 
             combined.take(40)
         }
@@ -405,25 +405,27 @@ object CoverArtManager {
         list
     }.getOrDefault(emptyList())
 
-    private fun searchDeezer(query: String, limit: Int): List<OnlineCoverCandidate> = runCatching {
+    private fun searchCoverArtArchive(query: String, limit: Int): List<OnlineCoverCandidate> = runCatching {
         val encoded = URLEncoder.encode(query, "UTF-8")
-        val url = "https://api.deezer.com/search?q=$encoded&limit=$limit"
+        val url = "https://musicbrainz.org/ws/2/release/?query=$encoded&fmt=json&limit=$limit"
         val body = executeGet(url) ?: return emptyList()
-        val data = JSONObject(body).optJSONArray("data") ?: return emptyList()
+        val releases = JSONObject(body).optJSONArray("releases") ?: return emptyList()
         val list = mutableListOf<OnlineCoverCandidate>()
-        for (i in 0 until data.length()) {
-            val item = data.optJSONObject(i) ?: continue
-            val album = item.optJSONObject("album") ?: continue
-            val artist = item.optJSONObject("artist")?.optString("name", "") ?: ""
-            val preview = album.optString("cover_medium", "").trim()
-            val big = album.optString("cover_big", "").ifBlank { preview }
-            if (big.isEmpty()) continue
+        for (i in 0 until releases.length()) {
+            val rel = releases.optJSONObject(i) ?: continue
+            val mbid = rel.optString("id", "").trim()
+            if (mbid.isEmpty()) continue
+            val caa = rel.optJSONObject("cover-art-archive")
+            if (caa != null && !caa.optBoolean("front", false)) continue
+            val title = rel.optString("title", "")
+            val artistCredits = rel.optJSONArray("artist-credit")
+            val artist = artistCredits?.optJSONObject(0)?.optString("name", "") ?: ""
             list.add(
                 OnlineCoverCandidate(
-                    title = item.optString("title", ""),
+                    title = title,
                     artist = artist,
-                    previewUrl = preview.ifBlank { big },
-                    highResUrl = big
+                    previewUrl = "https://coverartarchive.org/release/$mbid/front-250",
+                    highResUrl = "https://coverartarchive.org/release/$mbid/front-500"
                 )
             )
         }
@@ -433,7 +435,8 @@ object CoverArtManager {
     private fun executeGet(url: String): String? {
         val request = Request.Builder()
             .url(url)
-            .header("User-Agent", "SikRepMus/1.2.0")
+            .header("User-Agent", "SikRepMus/1.3.0 (https://github.com/Bryan1093/SikRepMus)")
+            .header("Accept", "application/json")
             .get()
             .build()
         httpClient.newCall(request).execute().use { response ->
