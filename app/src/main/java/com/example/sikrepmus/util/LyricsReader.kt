@@ -4,6 +4,9 @@ import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -32,16 +35,53 @@ data class LyricsResult(
 )
 
 private val LRC_TIMESTAMP_REGEX = Regex("""\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?]""")
+private val LRC_OFFSET_TAG_REGEX = Regex("""^\[offset:([+-]?\d+)]$""", RegexOption.IGNORE_CASE)
 private val NON_ALNUM_REGEX = Regex("""[^\p{L}\p{N}]""")
 private const val MAX_SAF_DEPTH = 5
 private const val MAX_TAG_READ_BYTES = 512 * 1024
 
+object LyricsPrefs {
+    private const val PREFS_NAME = "sikrepmus_lyrics_prefs"
+    private const val KEY_OFFSET_MS = "lyrics_offset_ms"
+    const val MIN_OFFSET_MS = -5000L
+    const val MAX_OFFSET_MS = 5000L
+
+    private val _offsetMs = MutableStateFlow(0L)
+    val offsetMs: StateFlow<Long> = _offsetMs.asStateFlow()
+
+    fun init(context: Context) {
+        val sp = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        _offsetMs.value = sp.getLong(KEY_OFFSET_MS, 0L).coerceIn(MIN_OFFSET_MS, MAX_OFFSET_MS)
+    }
+
+    fun getOffsetMs(context: Context): Long {
+        init(context)
+        return _offsetMs.value
+    }
+
+    fun setOffsetMs(context: Context, valueMs: Long) {
+        val clamped = valueMs.coerceIn(MIN_OFFSET_MS, MAX_OFFSET_MS)
+        _offsetMs.value = clamped
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putLong(KEY_OFFSET_MS, clamped)
+            .apply()
+    }
+}
+
 fun parseLrcContent(rawContent: String): List<LyricLine> {
     if (rawContent.isBlank()) return emptyList()
+    var tagOffsetMs = 0L
     val result = mutableListOf<LyricLine>()
     rawContent.lineSequence().forEach { rawLine ->
         val trimmed = rawLine.trim()
         if (trimmed.isEmpty()) return@forEach
+
+        val offsetMatch = LRC_OFFSET_TAG_REGEX.matchEntire(trimmed)
+        if (offsetMatch != null) {
+            tagOffsetMs = offsetMatch.groupValues[1].toLongOrNull() ?: 0L
+            return@forEach
+        }
 
         val matches = LRC_TIMESTAMP_REGEX.findAll(trimmed).toList()
         if (matches.isEmpty()) {
@@ -64,7 +104,7 @@ fun parseLrcContent(rawContent: String): List<LyricLine> {
                 2 -> (fracRaw.toLongOrNull() ?: 0L) * 10L
                 else -> fracRaw.take(3).toLongOrNull() ?: 0L
             }
-            val totalMs = min * 60_000L + sec * 1_000L + millis
+            val totalMs = (min * 60_000L + sec * 1_000L + millis - tagOffsetMs).coerceAtLeast(0L)
             result.add(LyricLine(timeMs = totalMs, text = textOnly))
         }
     }

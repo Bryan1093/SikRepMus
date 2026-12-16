@@ -23,7 +23,8 @@ data class VisualizerData(
     val bands: List<Float> = List(32) { 0f },
     val bass: Float = 0f,
     val mid: Float = 0f,
-    val treble: Float = 0f
+    val treble: Float = 0f,
+    val waveform: List<Float> = List(64) { 0f }
 )
 
 object AudioVisualizerBus {
@@ -45,11 +46,13 @@ class AudioSpectrumProcessor : BaseAudioProcessor() {
     companion object {
         private const val FFT_SIZE = 1024
         private const val BAND_COUNT = 32
+        private const val WAVE_COUNT = 64
         private const val MIN_EMIT_INTERVAL_MS = 28L
     }
 
     private var channelCount = 2
     private var sampleRate = 44100
+    private var inputEncoding = C.ENCODING_PCM_16BIT
     private var lastEmitMs = 0L
 
     private val ringBuffer = FloatArray(FFT_SIZE)
@@ -61,11 +64,17 @@ class AudioSpectrumProcessor : BaseAudioProcessor() {
     private val real = FloatArray(FFT_SIZE)
     private val imag = FloatArray(FFT_SIZE)
     private val bandValues = FloatArray(BAND_COUNT)
+    private val waveValues = FloatArray(WAVE_COUNT)
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
-        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) {
+        val supported = inputAudioFormat.encoding == C.ENCODING_PCM_16BIT ||
+            inputAudioFormat.encoding == C.ENCODING_PCM_24BIT ||
+            inputAudioFormat.encoding == C.ENCODING_PCM_32BIT ||
+            inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT
+        if (!supported) {
             return AudioProcessor.AudioFormat.NOT_SET
         }
+        inputEncoding = inputAudioFormat.encoding
         channelCount = inputAudioFormat.channelCount.coerceAtLeast(1)
         sampleRate = inputAudioFormat.sampleRate.coerceAtLeast(8000)
         return inputAudioFormat
@@ -74,13 +83,29 @@ class AudioSpectrumProcessor : BaseAudioProcessor() {
     override fun queueInput(inputBuffer: ByteBuffer) {
         if (!inputBuffer.hasRemaining()) return
 
-        // Capture PCM 16-bit mono samples from a duplicate buffer without altering inputBuffer position
+        // Capture normalized mono PCM samples from a duplicate buffer without altering inputBuffer position
         val copy = inputBuffer.duplicate().order(ByteOrder.LITTLE_ENDIAN)
-        val frameBytes = channelCount * 2
+        val bytesPerSample = when (inputEncoding) {
+            C.ENCODING_PCM_24BIT -> 3
+            C.ENCODING_PCM_32BIT, C.ENCODING_PCM_FLOAT -> 4
+            else -> 2
+        }
+        val frameBytes = channelCount * bytesPerSample
         while (copy.remaining() >= frameBytes) {
             var sum = 0f
             for (ch in 0 until channelCount) {
-                sum += copy.short / 32768f
+                sum += when (inputEncoding) {
+                    C.ENCODING_PCM_24BIT -> {
+                        val b0 = copy.get().toInt() and 0xFF
+                        val b1 = copy.get().toInt() and 0xFF
+                        val b2 = copy.get().toInt() // signed high byte
+                        val sample24 = (b2 shl 16) or (b1 shl 8) or b0
+                        sample24 / 8388608f
+                    }
+                    C.ENCODING_PCM_32BIT -> copy.int / 2147483648f
+                    C.ENCODING_PCM_FLOAT -> copy.float.coerceIn(-1f, 1f)
+                    else -> copy.short / 32768f
+                }
             }
             ringBuffer[ringIndex] = sum / channelCount
             ringIndex = (ringIndex + 1) % FFT_SIZE
@@ -151,13 +176,18 @@ class AudioSpectrumProcessor : BaseAudioProcessor() {
         val bass = averageRange(0, 5)
         val mid = averageRange(6, 17)
         val treble = averageRange(18, 31)
+        val step = FFT_SIZE / WAVE_COUNT
+        for (i in 0 until WAVE_COUNT) {
+            waveValues[i] = ringBuffer[(ringIndex + i * step) % FFT_SIZE].coerceIn(-1f, 1f)
+        }
 
         AudioVisualizerBus.update(
             VisualizerData(
                 bands = bandValues.toList(),
                 bass = bass,
                 mid = mid,
-                treble = treble
+                treble = treble,
+                waveform = waveValues.toList()
             )
         )
     }

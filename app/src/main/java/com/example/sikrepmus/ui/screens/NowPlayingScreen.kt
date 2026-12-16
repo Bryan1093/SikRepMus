@@ -65,6 +65,7 @@ import com.example.sikrepmus.ui.visualizer.VisualCategory
 import com.example.sikrepmus.ui.visualizer.VisualPrefs
 import com.example.sikrepmus.ui.visualizer.VisualPresetsCatalog
 import com.example.sikrepmus.util.CoverArtManager
+import com.example.sikrepmus.util.LyricsPrefs
 import com.example.sikrepmus.util.LyricsResult
 import com.example.sikrepmus.util.OnlineCoverCandidate
 import com.example.sikrepmus.util.buildExportLrcFileName
@@ -176,9 +177,27 @@ fun NowPlayingScreen(
     var autoChangeMode by remember {
         mutableStateOf(VisualPrefs.getAutoChangeMode(context))
     }
+    var showPcmWave by remember {
+        mutableStateOf(VisualPrefs.getShowPcmWave(context))
+    }
+    var favoritePresetIds by remember {
+        mutableStateOf(VisualPrefs.getFavoritePresetIds(context))
+    }
     var isImmersiveVisuals by remember { mutableStateOf(false) }
 
     val gpuPreset = (visualMode as? ActiveVisualMode.Gpu)?.preset
+
+    fun stepVisualPreset(delta: Int) {
+        val unlocked = VisualPresetsCatalog.all
+            .filter { !it.isPro || isPro }
+            .sortedByDescending { it.id in favoritePresetIds }
+        if (unlocked.isNotEmpty()) {
+            val curIdx = unlocked.indexOfFirst { it.id == gpuPreset?.id }.coerceAtLeast(0)
+            val nextIdx = ((curIdx + delta) % unlocked.size + unlocked.size) % unlocked.size
+            visualMode = ActiveVisualMode.Gpu(unlocked[nextIdx])
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+    }
 
     fun pickRandomUnlockedPreset(excludeId: String?): GpuVisualPreset? {
         val unlocked = VisualPresetsCatalog.all.filter { !it.isPro || isPro }
@@ -233,6 +252,7 @@ fun NowPlayingScreen(
                 preset = gpuPreset,
                 accentColor = artworkColors.accent,
                 isPlaying = isPlaying,
+                showPcmWave = showPcmWave,
                 modifier = Modifier.fillMaxSize()
             )
             if (!isImmersiveVisuals) {
@@ -331,11 +351,30 @@ fun NowPlayingScreen(
                     }
 
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        var pillDragX by remember { mutableFloatStateOf(0f) }
                         Surface(
                             shape = RoundedCornerShape(50),
                             color = SurfaceLevel2.copy(alpha = 0.78f),
                             border = BorderStroke(1.dp, HairlineBorder),
-                            modifier = Modifier.clickable { showVisualSheet = true }
+                            modifier = Modifier
+                                .pointerInput(gpuPreset?.id, isPro, favoritePresetIds) {
+                                    detectHorizontalDragGestures(
+                                        onDragStart = { pillDragX = 0f },
+                                        onDragEnd = {
+                                            when {
+                                                pillDragX < -45f -> stepVisualPreset(1)
+                                                pillDragX > 45f -> stepVisualPreset(-1)
+                                            }
+                                            pillDragX = 0f
+                                        },
+                                        onDragCancel = { pillDragX = 0f },
+                                        onHorizontalDrag = { change, dragAmount ->
+                                            change.consume()
+                                            pillDragX += dragAmount
+                                        }
+                                    )
+                                }
+                                .clickable { showVisualSheet = true }
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -372,15 +411,7 @@ fun NowPlayingScreen(
                         }
 
                         IconButton(
-                            onClick = {
-                                val unlocked = VisualPresetsCatalog.all.filter { !it.isPro || isPro }
-                                if (unlocked.isNotEmpty()) {
-                                    val curIdx = unlocked.indexOfFirst { it.id == gpuPreset?.id }
-                                    val next = unlocked[(curIdx + 1) % unlocked.size]
-                                    visualMode = ActiveVisualMode.Gpu(next)
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                }
-                            },
+                            onClick = { stepVisualPreset(1) },
                             modifier = Modifier.size(32.dp)
                         ) {
                             Icon(
@@ -1013,6 +1044,11 @@ fun NowPlayingScreen(
             }
         }
 
+        val lyricsOffsetMs by LyricsPrefs.offsetMs.collectAsState()
+        LaunchedEffect(Unit) {
+            LyricsPrefs.init(context)
+        }
+
         LaunchedEffect(song.id, lyricsRefreshCounter) {
             lyricsResult = null
             lyricsResult = loadLocalLyrics(
@@ -1026,9 +1062,10 @@ fun NowPlayingScreen(
         }
 
         val listState = rememberLazyListState()
-        val activeLineIdx = remember(lyricsResult, currentPosition) {
+        val effectivePosition = (currentPosition + lyricsOffsetMs).coerceAtLeast(0L)
+        val activeLineIdx = remember(lyricsResult, effectivePosition) {
             val lines = lyricsResult?.lines ?: return@remember -1
-            lines.indexOfLast { it.timeMs != null && it.timeMs <= currentPosition }
+            lines.indexOfLast { it.timeMs != null && it.timeMs <= effectivePosition }
         }
         LaunchedEffect(activeLineIdx, sheetMode) {
             if (sheetMode == LyricsSheetMode.VIEW && activeLineIdx >= 0) {
@@ -1066,7 +1103,15 @@ fun NowPlayingScreen(
                         )
                         Text(
                             text = when (sheetMode) {
-                                LyricsSheetMode.VIEW -> lyricsResult?.source?.label ?: "Cargando..."
+                                LyricsSheetMode.VIEW -> {
+                                    val base = lyricsResult?.source?.label ?: "Cargando..."
+                                    if (lyricsResult?.isSynced == true && lyricsOffsetMs != 0L) {
+                                        val sign = if (lyricsOffsetMs > 0L) "+" else ""
+                                        "$base · ${sign}${lyricsOffsetMs} ms"
+                                    } else {
+                                        base
+                                    }
+                                }
                                 LyricsSheetMode.EDIT -> "Pegá la letra y guardala offline para esta canción"
                                 LyricsSheetMode.SYNC -> "Tocá el botón al ritmo de la canción (${syncIndex}/${syncLines.size})"
                             },
@@ -1337,18 +1382,42 @@ fun NowPlayingScreen(
                                 }
                             }
                             else -> {
+                                if (loaded.isSynced) {
+                                    Text(
+                                        text = "Tocá cualquier verso para saltar a ese momento",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(bottom = 8.dp)
+                                    )
+                                }
                                 LazyColumn(
                                     state = listState,
                                     modifier = Modifier.heightIn(max = 420.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     itemsIndexed(loaded.lines) { idx, line ->
                                         val isCurrent = loaded.isSynced && idx == activeLineIdx
+                                        val lineTimeMs = line.timeMs
                                         Text(
                                             text = line.text,
                                             fontSize = if (isCurrent) 19.sp else 16.sp,
                                             fontWeight = if (isCurrent) FontWeight.ExtraBold else FontWeight.Medium,
-                                            color = if (isCurrent) primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                            color = if (isCurrent) primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .then(
+                                                    if (lineTimeMs != null) {
+                                                        Modifier.clickable {
+                                                            val targetMs = (lineTimeMs - lyricsOffsetMs).coerceAtLeast(0L)
+                                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                            onSeek(targetMs)
+                                                        }
+                                                    } else {
+                                                        Modifier
+                                                    }
+                                                )
+                                                .padding(vertical = 5.dp, horizontal = 4.dp)
                                         )
                                     }
                                 }
@@ -1609,9 +1678,14 @@ fun NowPlayingScreen(
 
     if (showVisualSheet) {
         var selectedCat by remember { mutableStateOf<VisualCategory?>(null) }
-        val filteredPresets = remember(selectedCat) {
-            if (selectedCat == null) VisualPresetsCatalog.all
-            else VisualPresetsCatalog.all.filter { it.category == selectedCat }
+        var showFavoritesOnly by remember { mutableStateOf(false) }
+        val filteredPresets = remember(selectedCat, showFavoritesOnly, favoritePresetIds) {
+            val base = when {
+                showFavoritesOnly -> VisualPresetsCatalog.all.filter { it.id in favoritePresetIds }
+                selectedCat != null -> VisualPresetsCatalog.all.filter { it.category == selectedCat }
+                else -> VisualPresetsCatalog.all
+            }
+            base.sortedByDescending { it.id in favoritePresetIds }
         }
 
         ModalBottomSheet(
@@ -1630,26 +1704,43 @@ fun NowPlayingScreen(
                     modifier = Modifier.padding(bottom = 10.dp)
                 )
 
-                // Quick 2D & Off options
-                Row(
+                // Quick 2D, PCM Wave & Off options
+                LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.padding(bottom = 8.dp)
                 ) {
-                    FilterChip(
-                        selected = visualMode == ActiveVisualMode.Bars2D,
-                        onClick = { visualMode = ActiveVisualMode.Bars2D; showVisualSheet = false },
-                        label = { Text("Barras 2D", fontSize = 11.sp) }
-                    )
-                    FilterChip(
-                        selected = visualMode == ActiveVisualMode.Wave2D,
-                        onClick = { visualMode = ActiveVisualMode.Wave2D; showVisualSheet = false },
-                        label = { Text("Ondas 2D", fontSize = 11.sp) }
-                    )
-                    FilterChip(
-                        selected = visualMode == ActiveVisualMode.Off,
-                        onClick = { visualMode = ActiveVisualMode.Off; showVisualSheet = false },
-                        label = { Text("Apagado", fontSize = 11.sp) }
-                    )
+                    item {
+                        FilterChip(
+                            selected = showPcmWave,
+                            onClick = {
+                                showPcmWave = !showPcmWave
+                                VisualPrefs.setShowPcmWave(context, showPcmWave)
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            },
+                            label = { Text("Onda PCM", fontSize = 11.sp) }
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = visualMode == ActiveVisualMode.Bars2D,
+                            onClick = { visualMode = ActiveVisualMode.Bars2D; showVisualSheet = false },
+                            label = { Text("Barras 2D", fontSize = 11.sp) }
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = visualMode == ActiveVisualMode.Wave2D,
+                            onClick = { visualMode = ActiveVisualMode.Wave2D; showVisualSheet = false },
+                            label = { Text("Ondas 2D", fontSize = 11.sp) }
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = visualMode == ActiveVisualMode.Off,
+                            onClick = { visualMode = ActiveVisualMode.Off; showVisualSheet = false },
+                            label = { Text("Apagado", fontSize = 11.sp) }
+                        )
+                    }
                 }
 
                 // Auto-change mode selector (Fixed / On Track / Every Xs)
@@ -1683,16 +1774,32 @@ fun NowPlayingScreen(
                 ) {
                     item {
                         FilterChip(
-                            selected = selectedCat == null,
-                            onClick = { selectedCat = null },
+                            selected = selectedCat == null && !showFavoritesOnly,
+                            onClick = {
+                                selectedCat = null
+                                showFavoritesOnly = false
+                            },
                             label = { Text("Todos (${VisualPresetsCatalog.all.size})", fontSize = 12.sp) }
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = showFavoritesOnly,
+                            onClick = {
+                                showFavoritesOnly = !showFavoritesOnly
+                                if (showFavoritesOnly) selectedCat = null
+                            },
+                            label = { Text("♥ Favoritos (${favoritePresetIds.size})", fontSize = 12.sp) }
                         )
                     }
                     items(VisualCategory.entries) { cat ->
                         val cnt = VisualPresetsCatalog.all.count { it.category == cat }
                         FilterChip(
-                            selected = selectedCat == cat,
-                            onClick = { selectedCat = cat },
+                            selected = selectedCat == cat && !showFavoritesOnly,
+                            onClick = {
+                                showFavoritesOnly = false
+                                selectedCat = cat
+                            },
                             label = { Text("${cat.label} ($cnt)", fontSize = 12.sp) }
                         )
                     }
@@ -1748,6 +1855,21 @@ fun NowPlayingScreen(
                                     text = preset.category.label,
                                     fontSize = 11.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            val isFav = preset.id in favoritePresetIds
+                            IconButton(
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    favoritePresetIds = VisualPrefs.toggleFavoritePreset(context, preset.id)
+                                },
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (isFav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                    contentDescription = if (isFav) "Quitar de favoritos" else "Marcar favorito",
+                                    tint = if (isFav) primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
                             when {

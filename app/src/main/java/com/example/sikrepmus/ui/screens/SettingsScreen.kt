@@ -45,6 +45,7 @@ import com.example.sikrepmus.ui.theme.MonoTabularStyle
 import com.example.sikrepmus.ui.theme.SurfaceLevel1
 import com.example.sikrepmus.ui.theme.SurfaceLevel2
 import com.example.sikrepmus.ui.viewmodel.MusicViewModel
+import com.example.sikrepmus.util.LyricsPrefs
 import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -63,6 +64,10 @@ fun SettingsScreen(
 
     var scannedExpanded by remember { mutableStateOf(false) }
     var safRefreshCounter by remember { mutableIntStateOf(0) }
+    val lyricsOffsetMs by LyricsPrefs.offsetMs.collectAsState()
+    LaunchedEffect(Unit) {
+        LyricsPrefs.init(context)
+    }
 
     val authorizedLrcFolders = remember(safRefreshCounter) {
         context.contentResolver.persistedUriPermissions
@@ -360,6 +365,65 @@ fun SettingsScreen(
                                     text = if (isAuthorized) "Agregar otra carpeta .lrc" else "Autorizar carpeta de .lrc",
                                     fontWeight = FontWeight.Bold
                                 )
+                            }
+
+                            Spacer(modifier = Modifier.height(14.dp))
+                            HorizontalDivider(color = HairlineBorder)
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Compensación de letras",
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = if (lyricsOffsetMs > 0L) "+${lyricsOffsetMs} ms" else "${lyricsOffsetMs} ms",
+                                    style = MonoTabularStyle.copy(fontSize = 13.sp, fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            Text(
+                                text = "Ajustá el adelanto o retraso aplicado a las letras sincronizadas (-5000 a +5000 ms).",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 11.sp
+                            )
+                            Slider(
+                                value = lyricsOffsetMs.toFloat(),
+                                onValueChange = { LyricsPrefs.setOffsetMs(context, it.toLong()) },
+                                valueRange = LyricsPrefs.MIN_OFFSET_MS.toFloat()..LyricsPrefs.MAX_OFFSET_MS.toFloat(),
+                                colors = SliderDefaults.colors(
+                                    thumbColor = MaterialTheme.colorScheme.primary,
+                                    activeTrackColor = MaterialTheme.colorScheme.primary
+                                )
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = { LyricsPrefs.setOffsetMs(context, lyricsOffsetMs - 50L) },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text("-50 ms", style = MonoTabularStyle)
+                                }
+                                OutlinedButton(
+                                    onClick = { LyricsPrefs.setOffsetMs(context, 0L) },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text("0 ms", style = MonoTabularStyle)
+                                }
+                                OutlinedButton(
+                                    onClick = { LyricsPrefs.setOffsetMs(context, lyricsOffsetMs + 50L) },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text("+50 ms", style = MonoTabularStyle)
+                                }
                             }
                         }
                     }

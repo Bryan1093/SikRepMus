@@ -29,7 +29,11 @@ enum class ShaderEngine {
     STARFIELD,
     FIRE_EQ,
     MANDALA,
-    LIQUID_WAVES
+    LIQUID_WAVES,
+    LIGHT_RIBBONS,
+    ICE_PLASMA,
+    ATOMIC_ORBITS,
+    GRAVITY_WATER
 }
 
 enum class VisualCategory(val label: String) {
@@ -54,6 +58,8 @@ object VisualPrefs {
     private const val PREFS_NAME = "sikrepmus_visual_prefs"
     private const val KEY_AUTO_MODE = "visual_auto_change_mode"
     private const val KEY_VISUAL_MODE = "visual_mode_key"
+    private const val KEY_SHOW_PCM_WAVE = "visual_show_pcm_wave"
+    private const val KEY_FAVORITE_PRESETS = "visual_favorite_presets"
 
     fun getAutoChangeMode(context: Context): VisualAutoChangeMode {
         val sp = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -80,6 +86,35 @@ object VisualPrefs {
             .putString(KEY_VISUAL_MODE, key)
             .apply()
     }
+
+    fun getShowPcmWave(context: Context): Boolean {
+        val sp = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return sp.getBoolean(KEY_SHOW_PCM_WAVE, true)
+    }
+
+    fun setShowPcmWave(context: Context, enabled: Boolean) {
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_SHOW_PCM_WAVE, enabled)
+            .apply()
+    }
+
+    fun getFavoritePresetIds(context: Context): Set<String> {
+        val sp = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return sp.getStringSet(KEY_FAVORITE_PRESETS, emptySet())?.toSet() ?: emptySet()
+    }
+
+    fun toggleFavoritePreset(context: Context, presetId: String): Set<String> {
+        val current = getFavoritePresetIds(context).toMutableSet()
+        if (!current.add(presetId)) {
+            current.remove(presetId)
+        }
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putStringSet(KEY_FAVORITE_PRESETS, current)
+            .apply()
+        return current
+    }
 }
 
 data class GpuVisualPreset(
@@ -98,10 +133,12 @@ data class GpuVisualPreset(
 )
 
 object VisualPresetsCatalog {
-    // 54 GPU Visual Effects: 10 Free + 44 Pro
+    // 62 GPU Visual Effects: 12 Free + 50 Pro
     val all: List<GpuVisualPreset> = listOf(
-        // --- 10 FREE ---
+        // --- 12 FREE ---
         GpuVisualPreset("nebula_dyn", "Nebulosa Dinámica", VisualCategory.COSMIC, false, ShaderEngine.NEBULA, true, 0xFFFF8A2B, 0xFF38BDF8, 1.0f, 1.0f, 1.0f, 1.0f),
+        GpuVisualPreset("light_ribbons_45", "Ondas de Luz 45", VisualCategory.SPECTRUM, false, ShaderEngine.LIGHT_RIBBONS, false, 0xFF00E5FF, 0xFFD946EF, 1.1f, 1.2f, 1.0f, 1.3f),
+        GpuVisualPreset("ice_plasma_frost", "Plasma de Hielo", VisualCategory.PLASMA, false, ShaderEngine.ICE_PLASMA, false, 0xFF38BDF8, 0xFFE0F2FE, 1.0f, 1.2f, 1.0f, 1.2f),
         GpuVisualPreset("tunnel_hyper", "Túnel Hiperspacio", VisualCategory.TUNNELS, false, ShaderEngine.TUNNEL, true, 0xFFFF8A2B, 0xFF00E5FF, 1.0f, 1.0f, 1.0f, 1.0f),
         GpuVisualPreset("spec_dyn", "Espectro Dinámico", VisualCategory.SPECTRUM, false, ShaderEngine.SPECTRUM, true, 0xFFFF8A2B, 0xFF2EC4B6, 1.0f, 1.0f, 1.0f, 1.0f),
         GpuVisualPreset("aurora_nordic", "Aurora Nórdica", VisualCategory.PLASMA, false, ShaderEngine.AURORA, false, 0xFF10B981, 0xFF38BDF8, 0.9f, 1.0f, 1.0f, 1.0f),
@@ -166,7 +203,13 @@ object VisualPresetsCatalog {
         GpuVisualPreset("aurora_jade", "Jade Místico", VisualCategory.PLASMA, true, ShaderEngine.AURORA, false, 0xFF059669, 0xFF6EE7B7, 0.75f, 1.2f, 1.0f, 1.1f),
         GpuVisualPreset("kaleido_fire", "Fénix Fractal", VisualCategory.GEOMETRY, true, ShaderEngine.KALEIDOSCOPE, false, 0xFFFF5722, 0xFFFFD166, 1.3f, 1.45f, 1.05f, 1.35f),
         GpuVisualPreset("star_gold", "Polvo de Oro", VisualCategory.COSMIC, true, ShaderEngine.STARFIELD, false, 0xFFFBBF24, 0xFFFFFBEB, 0.9f, 1.2f, 1.05f, 1.15f),
-        GpuVisualPreset("mandala_cyber", "Radar Cuántico", VisualCategory.GEOMETRY, true, ShaderEngine.MANDALA, false, 0xFF00E5FF, 0xFF22C55E, 1.35f, 1.5f, 1.0f, 1.3f)
+        GpuVisualPreset("mandala_cyber", "Radar Cuántico", VisualCategory.GEOMETRY, true, ShaderEngine.MANDALA, false, 0xFF00E5FF, 0xFF22C55E, 1.35f, 1.5f, 1.0f, 1.3f),
+        GpuVisualPreset("light_ribbons_neon", "Cintas Neón", VisualCategory.SPECTRUM, true, ShaderEngine.LIGHT_RIBBONS, true, 0xFFFF8A2B, 0xFF00F5D4, 1.25f, 1.4f, 1.05f, 1.4f),
+        GpuVisualPreset("ice_plasma_quantum", "Glaciar Cuántico", VisualCategory.PLASMA, true, ShaderEngine.ICE_PLASMA, false, 0xFF60A5FA, 0xFFA855F7, 1.15f, 1.4f, 1.05f, 1.3f),
+        GpuVisualPreset("atomic_orbits_cyan", "Órbitas Atómicas", VisualCategory.GEOMETRY, true, ShaderEngine.ATOMIC_ORBITS, false, 0xFF00E5FF, 0xFFEC4899, 1.15f, 1.3f, 1.0f, 1.35f),
+        GpuVisualPreset("atomic_orbits_solar", "Núcleo Solar", VisualCategory.COSMIC, true, ShaderEngine.ATOMIC_ORBITS, false, 0xFFFF8A2B, 0xFFFDE047, 1.3f, 1.4f, 1.05f, 1.4f),
+        GpuVisualPreset("gravity_water_abyss", "Agua Gravitacional", VisualCategory.COSMIC, true, ShaderEngine.GRAVITY_WATER, false, 0xFF38BDF8, 0xFF1E3A8A, 1.05f, 1.2f, 1.0f, 1.3f),
+        GpuVisualPreset("gravity_water_horizon", "Horizonte de Eventos", VisualCategory.TUNNELS, true, ShaderEngine.GRAVITY_WATER, true, 0xFFFF8A2B, 0xFF7C3AED, 1.2f, 1.35f, 1.05f, 1.4f)
     )
 }
 
@@ -175,6 +218,7 @@ fun OpenGLMusicVisualizer(
     preset: GpuVisualPreset,
     accentColor: Color,
     isPlaying: Boolean,
+    showPcmWave: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -205,6 +249,7 @@ fun OpenGLMusicVisualizer(
             val cB = Color(preset.colorB)
             renderer.setPreset(preset, cA, cB)
             renderer.setPlaying(isPlaying)
+            renderer.setShowPcmWave(showPcmWave)
             GLSurfaceView(context).apply {
                 setEGLContextClientVersion(2)
                 setRenderer(renderer)
@@ -218,6 +263,7 @@ fun OpenGLMusicVisualizer(
             val cB = Color(preset.colorB)
             renderer.setPreset(preset, cA, cB)
             renderer.setPlaying(isPlaying)
+            renderer.setShowPcmWave(showPcmWave)
         }
     )
 }
@@ -248,6 +294,9 @@ private class VisualizerGLRenderer : GLSurfaceView.Renderer {
     @Volatile
     private var playing: Boolean = false
 
+    @Volatile
+    private var showPcmWave: Boolean = true
+
     private val programs = mutableMapOf<ShaderEngine, Int>()
     private var quadBuffer: FloatBuffer = ByteBuffer
         .allocateDirect(8 * 4)
@@ -267,6 +316,9 @@ private class VisualizerGLRenderer : GLSurfaceView.Renderer {
     private var smoothMid = 0f
     private var smoothTreble = 0f
     private val smoothBands = FloatArray(16)
+    private val motor = MotorFeedback()
+    private var lastDrawnPresetId: String? = null
+    private var presetTransitionTimer = 0f
 
     fun setPreset(preset: GpuVisualPreset, cA: Color, cB: Color) {
         currentPreset = preset
@@ -280,6 +332,10 @@ private class VisualizerGLRenderer : GLSurfaceView.Renderer {
 
     fun setPlaying(isPlaying: Boolean) {
         playing = isPlaying
+    }
+
+    fun setShowPcmWave(enabled: Boolean) {
+        showPcmWave = enabled
     }
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
@@ -299,12 +355,18 @@ private class VisualizerGLRenderer : GLSurfaceView.Renderer {
         compileProgram(ShaderEngine.FIRE_EQ, FRAGMENT_FIRE_EQ)
         compileProgram(ShaderEngine.MANDALA, FRAGMENT_MANDALA)
         compileProgram(ShaderEngine.LIQUID_WAVES, FRAGMENT_LIQUID_WAVES)
+        compileProgram(ShaderEngine.LIGHT_RIBBONS, FRAGMENT_LIGHT_RIBBONS)
+        compileProgram(ShaderEngine.ICE_PLASMA, FRAGMENT_ICE_PLASMA)
+        compileProgram(ShaderEngine.ATOMIC_ORBITS, FRAGMENT_ATOMIC_ORBITS)
+        compileProgram(ShaderEngine.GRAVITY_WATER, FRAGMENT_GRAVITY_WATER)
+        motor.crear()
     }
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
         this.width = width.coerceAtLeast(1)
         this.height = height.coerceAtLeast(1)
         GLES20.glViewport(0, 0, this.width, this.height)
+        motor.redimensionar(this.width, this.height)
     }
 
     override fun onDrawFrame(gl: GL10?) {
@@ -338,7 +400,17 @@ private class VisualizerGLRenderer : GLSurfaceView.Renderer {
 
         animTime += dt * preset.speed * (if (playing) 0.85f + smoothBass * 1.25f else 0.25f)
 
-        val program = programs[preset.engine] ?: return
+        val program = programs[preset.engine] ?: programs[ShaderEngine.NEBULA] ?: return
+        if (preset.id != lastDrawnPresetId) {
+            if (lastDrawnPresetId != null) {
+                presetTransitionTimer = 0.8f
+            }
+            lastDrawnPresetId = preset.id
+        }
+        if (presetTransitionTimer > 0f) {
+            presetTransitionTimer = (presetTransitionTimer - dt).coerceAtLeast(0f)
+        }
+        motor.iniciarEscena()
         GLES20.glUseProgram(program)
 
         val posHandle = GLES20.glGetAttribLocation(program, "a_position")
@@ -349,7 +421,11 @@ private class VisualizerGLRenderer : GLSurfaceView.Renderer {
         }
 
         GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "u_time"), animTime)
-        GLES20.glUniform2f(GLES20.glGetUniformLocation(program, "u_resolution"), width.toFloat(), height.toFloat())
+        GLES20.glUniform2f(
+            GLES20.glGetUniformLocation(program, "u_resolution"),
+            motor.renderWidth.toFloat(),
+            motor.renderHeight.toFloat()
+        )
         GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "u_bass"), smoothBass)
         GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "u_mid"), smoothMid)
         GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "u_treble"), smoothTreble)
@@ -372,6 +448,27 @@ private class VisualizerGLRenderer : GLSurfaceView.Renderer {
         if (posHandle >= 0) {
             GLES20.glDisableVertexAttribArray(posHandle)
         }
+        val waveStyle = if (!showPcmWave) {
+            FeedbackWaveStyle.NONE
+        } else {
+            when (preset.category) {
+                VisualCategory.SPECTRUM, VisualCategory.RETRO -> FeedbackWaveStyle.HORIZONTAL
+                else -> FeedbackWaveStyle.CIRCULAR
+            }
+        }
+        motor.componer(
+            tiempo = animTime,
+            bajo = smoothBass,
+            medio = smoothMid,
+            vertices = quadBuffer,
+            waveform = data.waveform,
+            colorR = colorAR,
+            colorG = colorAG,
+            colorB = colorAB,
+            isPlaying = playing,
+            transitionBoost = (presetTransitionTimer / 0.8f).coerceIn(0f, 1f),
+            waveStyle = waveStyle
+        )
     }
 
     private fun compileProgram(engine: ShaderEngine, fragmentSrc: String) {
@@ -635,7 +732,7 @@ private class VisualizerGLRenderer : GLSurfaceView.Renderer {
                 float a = atan(uv.y, uv.x);
 
                 float ringAccum = 0.0;
-                for (int i = 0; i < 6; i++) {
+                for (i = 0; i < 6; i++) {
                     float fi = float(i);
                     float radius = mod(fi * 0.22 + u_time * (0.38 + u_bass * 0.25), 1.32);
                     float thickness = 0.014 + u_bands[i * 2] * 0.032;
@@ -807,6 +904,138 @@ private class VisualizerGLRenderer : GLSurfaceView.Renderer {
                 vec3 col = vec3(0.035, 0.035, 0.045);
                 col += mix(u_colorA, u_colorB, f) * pow(f, 1.6) * (0.55 + u_bass * 0.75);
                 gl_FragColor = vec4(col, 1.0);
+            }
+        """
+
+        private const val FRAGMENT_LIGHT_RIBBONS = """
+            precision mediump float;
+            uniform float u_time;
+            uniform vec2 u_resolution;
+            uniform float u_bass;
+            uniform float u_mid;
+            uniform float u_treble;
+            uniform vec3 u_colorA;
+            uniform vec3 u_colorB;
+            uniform vec4 u_params;
+            uniform float u_bands[16];
+
+            void main() {
+                vec2 uv = (gl_FragCoord.xy - 0.5 * u_resolution.xy) / min(u_resolution.x, u_resolution.y);
+                vec3 col = vec3(0.03, 0.03, 0.045);
+
+                for (int i = 0; i < 6; i++) {
+                    float fi = float(i);
+                    float phase = u_time * (0.9 + fi * 0.14) + fi * 1.1;
+                    float band = mix(u_bass, u_treble, fi / 5.0) * 0.7 + u_mid * 0.3;
+                    float amp = 0.14 + band * 0.34 + u_bass * 0.12;
+                    float y = sin(uv.x * (2.6 + fi * 0.45 * u_params.y) + phase) * amp
+                            + cos(uv.x * 5.0 - phase * 1.3) * (0.04 + u_treble * 0.06);
+                    float d = abs(uv.y - y * 0.85);
+                    float glow = (0.014 + u_mid * 0.015) / (d + 0.008);
+                    vec3 c = mix(u_colorA, u_colorB, fi / 5.0);
+                    col += c * glow * 0.22;
+                }
+
+                gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+            }
+        """
+
+        private const val FRAGMENT_ICE_PLASMA = """
+            precision mediump float;
+            uniform float u_time;
+            uniform vec2 u_resolution;
+            uniform float u_bass;
+            uniform float u_mid;
+            uniform float u_treble;
+            uniform vec3 u_colorA;
+            uniform vec3 u_colorB;
+            uniform vec4 u_params;
+            uniform float u_bands[16];
+
+            void main() {
+                vec2 uv = (gl_FragCoord.xy - 0.5 * u_resolution.xy) / min(u_resolution.x, u_resolution.y);
+                vec2 p = uv * 3.4 * u_params.z;
+                float t = u_time * 0.85;
+                float w1 = sin(p.x * 1.5 + t + sin(p.y * 1.7 - t * 0.6));
+                float w2 = cos(p.y * 2.1 - t * 1.1 + cos(p.x * 1.3 + u_mid * 2.5));
+                float w3 = sin(length(p) * 3.0 - t * 1.4 - u_bass * 3.0);
+                float ice = abs(w1 + w2 + w3) * 0.333;
+                float ridge = pow(max(0.0, 1.0 - ice), 2.4);
+
+                vec3 col = vec3(0.03, 0.04, 0.06);
+                col += mix(u_colorA, u_colorB, ridge) * ridge * (0.75 + u_bass * 0.85 + u_treble * 0.4);
+                gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+            }
+        """
+
+        private const val FRAGMENT_ATOMIC_ORBITS = """
+            precision mediump float;
+            uniform float u_time;
+            uniform vec2 u_resolution;
+            uniform float u_bass;
+            uniform float u_mid;
+            uniform float u_treble;
+            uniform vec3 u_colorA;
+            uniform vec3 u_colorB;
+            uniform vec4 u_params;
+            uniform float u_bands[16];
+
+            void main() {
+                vec2 uv = (gl_FragCoord.xy - 0.5 * u_resolution.xy) / min(u_resolution.x, u_resolution.y);
+                vec3 col = vec3(0.03, 0.03, 0.045);
+
+                float coreD = length(uv);
+                col += u_colorA * (0.045 + u_bass * 0.06) / (coreD + 0.06) * 0.35;
+
+                for (int i = 0; i < 10; i++) {
+                    float fi = float(i);
+                    float ang = u_time * (1.1 + mod(fi, 3.0) * 0.45) + fi * 1.85;
+                    float orbitR = (0.18 + mod(fi, 4.0) * 0.11) * (1.0 + u_bass * 0.35);
+                    float tilt = fi * 0.628 + u_time * 0.2;
+                    vec2 local = vec2(cos(ang) * orbitR, sin(ang) * orbitR * 0.42);
+                    float ct = cos(tilt);
+                    float st = sin(tilt);
+                    vec2 pos = vec2(local.x * ct - local.y * st, local.x * st + local.y * ct);
+                    float d = length(uv - pos);
+                    float energy = mix(u_bass, u_treble, fi / 9.0);
+                    float glow = (0.012 + energy * 0.018) / (d + 0.008);
+                    vec3 c = mix(u_colorA, u_colorB, fi / 9.0);
+                    col += c * glow * 0.25;
+                }
+
+                gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+            }
+        """
+
+        private const val FRAGMENT_GRAVITY_WATER = """
+            precision mediump float;
+            uniform float u_time;
+            uniform vec2 u_resolution;
+            uniform float u_bass;
+            uniform float u_mid;
+            uniform float u_treble;
+            uniform vec3 u_colorA;
+            uniform vec3 u_colorB;
+            uniform vec4 u_params;
+            uniform float u_bands[16];
+
+            void main() {
+                vec2 uv = (gl_FragCoord.xy - 0.5 * u_resolution.xy) / min(u_resolution.x, u_resolution.y);
+                float r = length(uv);
+                float a = atan(uv.y, uv.x);
+
+                float pull = 0.14 / (r + 0.14);
+                float swirl = a + pull * (2.2 + u_mid * 2.0) - u_time * 0.9;
+                float ripple = sin(r * 22.0 - u_time * 3.0 - u_bass * 4.0 + sin(swirl * 3.0) * 1.6);
+                float ring = smoothstep(0.14, 0.22, r) * (0.5 + 0.5 * ripple);
+                float horizon = smoothstep(0.24, 0.15, r);
+                float photonRing = exp(-abs(r - (0.19 + u_bass * 0.04)) * 28.0);
+
+                vec3 col = vec3(0.025, 0.03, 0.05);
+                col += mix(u_colorB, u_colorA, ring) * ring * (0.55 + u_bass * 0.75);
+                col += u_colorA * photonRing * (0.9 + u_treble * 0.6);
+                col *= (1.0 - horizon * 0.92);
+                gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
             }
         """
     }
