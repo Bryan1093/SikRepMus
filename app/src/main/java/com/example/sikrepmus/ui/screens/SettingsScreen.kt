@@ -163,7 +163,7 @@ fun SettingsScreen(
                                 )
                                 Text(
                                     text = if (isPro) "Todas las funciones audiófilas desbloqueadas"
-                                    else "EQ Paramétrico, 52 presets, 54 visuales GPU y Navidad · Pago único",
+                                    else "EQ Paramétrico, 52 presets, 62 visuales GPU y Navidad · Pago único",
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontSize = 12.sp
                                 )

@@ -149,7 +149,7 @@ object VisualPresetsCatalog {
         GpuVisualPreset("fire_amber", "Fuego Espectral", VisualCategory.SPECTRUM, false, ShaderEngine.FIRE_EQ, false, 0xFFFF8A2B, 0xFFFF2A54, 1.0f, 1.0f, 1.0f, 1.0f),
         GpuVisualPreset("mandala_sun", "Mandala Solar", VisualCategory.GEOMETRY, false, ShaderEngine.MANDALA, false, 0xFFFFB703, 0xFFFB8500, 0.9f, 1.0f, 1.0f, 1.0f),
 
-        // --- 44 PRO ---
+        // --- 50 PRO ---
         GpuVisualPreset("kaleido_milk", "Caleidoscopio MilkDrop", VisualCategory.GEOMETRY, true, ShaderEngine.KALEIDOSCOPE, true, 0xFFFF8A2B, 0xFFA855F7, 1.1f, 1.2f, 1.0f, 1.2f),
         GpuVisualPreset("kaleido_neon", "Caleidoscopio Neón", VisualCategory.GEOMETRY, true, ShaderEngine.KALEIDOSCOPE, false, 0xFF00F5D4, 0xFFFF006E, 1.35f, 1.5f, 1.15f, 1.3f),
         GpuVisualPreset("kaleido_crystal", "Cristal de Hielo", VisualCategory.GEOMETRY, true, ShaderEngine.KALEIDOSCOPE, false, 0xFF60A5FA, 0xFFE0F2FE, 0.75f, 1.6f, 0.9f, 1.0f),
