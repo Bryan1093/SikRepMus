@@ -33,6 +33,11 @@ class MusicRepository(
         Context.MODE_PRIVATE
     )
 
+    private val metadataOverridesPrefs = context.applicationContext.getSharedPreferences(
+        "sikrepmus_metadata_overrides",
+        Context.MODE_PRIVATE
+    )
+
     fun getMinDurationSec(): Int = settingsPrefs.getInt("min_duration_sec", 30)
 
     suspend fun setMinDurationSec(seconds: Int) {
@@ -92,6 +97,36 @@ class MusicRepository(
 
     fun setAutoResumeHeadset(enabled: Boolean) {
         settingsPrefs.edit().putBoolean("auto_resume_headset", enabled).apply()
+    }
+
+    fun getOpenPlayerOnSelect(): Boolean = settingsPrefs.getBoolean("open_player_on_select", true)
+
+    fun setOpenPlayerOnSelect(enabled: Boolean) {
+        settingsPrefs.edit().putBoolean("open_player_on_select", enabled).apply()
+    }
+
+    suspend fun updateSongMetadata(
+        songId: Long,
+        title: String,
+        artist: String,
+        album: String,
+        genre: String?,
+        year: Int,
+        trackNumber: Int
+    ) {
+        val cleanTitle = title.trim().ifBlank { "Desconocido" }
+        val cleanArtist = artist.trim().ifBlank { "Artista Desconocido" }
+        val cleanAlbum = album.trim().ifBlank { "Álbum Desconocido" }
+        val cleanGenre = genre?.trim()?.takeIf { it.isNotBlank() }
+        metadataOverridesPrefs.edit()
+            .putString("${songId}_title", cleanTitle)
+            .putString("${songId}_artist", cleanArtist)
+            .putString("${songId}_album", cleanAlbum)
+            .putString("${songId}_genre", cleanGenre ?: "")
+            .putInt("${songId}_year", year)
+            .putInt("${songId}_track", trackNumber)
+            .apply()
+        songDao.updateMetadata(songId, cleanTitle, cleanArtist, cleanAlbum, cleanGenre, year, trackNumber)
     }
 
     fun getFavoriteArtists(): Set<String> =
@@ -249,24 +284,32 @@ class MusicRepository(
                 val contentUri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id).toString()
                 val albumArtUri = ContentUris.withAppendedId(Uri.parse("content://media/external/audio/albumart"), albumId).toString()
 
+                val hasOverride = metadataOverridesPrefs.contains("${id}_title")
+                val finalTitle = if (hasOverride) metadataOverridesPrefs.getString("${id}_title", title) ?: title else title
+                val finalArtist = if (hasOverride) metadataOverridesPrefs.getString("${id}_artist", artist) ?: artist else artist
+                val finalAlbum = if (hasOverride) metadataOverridesPrefs.getString("${id}_album", album) ?: album else album
+                val overrideGenre = if (hasOverride) metadataOverridesPrefs.getString("${id}_genre", "")?.takeIf { it.isNotBlank() } else null
+                val finalYear = if (hasOverride) metadataOverridesPrefs.getInt("${id}_year", year) else year
+                val finalTrack = if (hasOverride) metadataOverridesPrefs.getInt("${id}_track", trackNumber) else trackNumber
+
                 songsFromDevice.add(
                     SongEntity(
                         id = id,
-                        title = title,
-                        artist = artist,
-                        album = album,
+                        title = finalTitle,
+                        artist = finalArtist,
+                        album = finalAlbum,
                         duration = duration,
                         contentUri = contentUri,
                         albumArtUri = albumArtUri,
                         isFavorite = existing?.isFavorite ?: false,
                         lastPlayed = existing?.lastPlayed ?: 0L,
-                        genre = genre ?: existing?.genre,
+                        genre = overrideGenre ?: genre ?: existing?.genre,
                         dateAdded = dateAdded,
                         path = path,
                         playCount = existing?.playCount ?: 0,
-                        trackNumber = trackNumber,
+                        trackNumber = finalTrack,
                         discNumber = discNumber,
-                        year = year,
+                        year = finalYear,
                         mimeType = mimeType
                     )
                 )

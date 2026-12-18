@@ -34,6 +34,9 @@ interface SongDao {
     @Query("UPDATE songs SET playCount = playCount + 1, lastPlayed = :timestamp WHERE id = :songId")
     suspend fun recordPlay(songId: Long, timestamp: Long)
 
+    @Query("UPDATE songs SET title = :title, artist = :artist, album = :album, genre = :genre, year = :year, trackNumber = :trackNumber WHERE id = :songId")
+    suspend fun updateMetadata(songId: Long, title: String, artist: String, album: String, genre: String?, year: Int, trackNumber: Int)
+
     @Query("DELETE FROM songs")
     suspend fun deleteAllSongs()
 }

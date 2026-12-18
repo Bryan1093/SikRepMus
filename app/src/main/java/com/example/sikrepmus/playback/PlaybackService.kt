@@ -62,9 +62,11 @@ class PlaybackService : MediaSessionService() {
                     pausedByHeadsetDisconnect = true
                 }
             }
+            AudioEffectsHolder.refreshActiveDevice(applicationContext)
         }
 
         override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
+            AudioEffectsHolder.refreshActiveDevice(applicationContext)
             if (addedDevices.any { isExternalHeadsetDevice(it) }) {
                 val autoResume = getSharedPreferences("sikrepmus_settings", Context.MODE_PRIVATE)
                     .getBoolean("auto_resume_headset", true)

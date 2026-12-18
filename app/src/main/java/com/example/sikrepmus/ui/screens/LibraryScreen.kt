@@ -107,7 +107,8 @@ fun LibraryScreen(
     onToggleFavoriteAlbum: (String) -> Unit = {},
     onAddMultipleToPlaylist: (List<Song>) -> Unit = {},
     onFavoriteMultiple: (List<Song>) -> Unit = {},
-    onDeleteMultiple: (List<Song>) -> Unit = {}
+    onDeleteMultiple: (List<Song>) -> Unit = {},
+    onQueueSourceChanged: (Boolean) -> Unit = {}
 ) {
     var currentSubScreen by remember(initialSubScreen) { mutableStateOf(initialSubScreen) }
     var filterType by remember(initialFilterType) { mutableStateOf(initialFilterType) }
@@ -270,9 +271,18 @@ fun LibraryScreen(
                 showMiniPlayer = true,
                 showPlaybackHeader = true,
                 isChristmasTheme = isChristmasTheme,
-                onSongClick = { song -> onPlayPlaylistSong(filteredSongs, song) },
-                onPlayAll = { onPlayListInOrder(filteredSongs) },
-                onShuffleAll = { onShuffleList(filteredSongs) },
+                onSongClick = { song ->
+                    onQueueSourceChanged(filterType == "Playlist")
+                    onPlayPlaylistSong(filteredSongs, song)
+                },
+                onPlayAll = {
+                    onQueueSourceChanged(filterType == "Playlist")
+                    onPlayListInOrder(filteredSongs)
+                },
+                onShuffleAll = {
+                    onQueueSourceChanged(filterType == "Playlist")
+                    onShuffleList(filteredSongs)
+                },
                 onMiniPlayerClick = onMiniPlayerClick,
                 onPlayPauseClick = onPlayPauseClick,
                 onPreviousClick = onPreviousClick,
@@ -643,9 +653,18 @@ fun LibraryScreen(
                             showMiniPlayer = false,
                             showPlaybackHeader = true,
                             isChristmasTheme = isChristmasTheme,
-                            onSongClick = { onPlayPlaylistSong(displayedSongs, it) },
-                            onPlayAll = { onPlayListInOrder(displayedSongs) },
-                            onShuffleAll = { onShuffleList(displayedSongs) },
+                            onSongClick = {
+                                onQueueSourceChanged(false)
+                                onPlayPlaylistSong(displayedSongs, it)
+                            },
+                            onPlayAll = {
+                                onQueueSourceChanged(false)
+                                onPlayListInOrder(displayedSongs)
+                            },
+                            onShuffleAll = {
+                                onQueueSourceChanged(false)
+                                onShuffleList(displayedSongs)
+                            },
                             onSongInfoClick = onSongInfoClick,
                             onToggleFavorite = onToggleFavorite,
                             onPlayNext = onPlayNext,

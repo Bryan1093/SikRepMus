@@ -2,12 +2,21 @@ package com.example.sikrepmus.playback
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.os.Build
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+enum class AudioOutputDevice(val id: String, val label: String) {
+    SPEAKER("speaker", "Parlante"),
+    WIRED("wired", "Cable / USB"),
+    BLUETOOTH("bt", "Bluetooth")
+}
+
 enum class EqMode(val label: String, val isPro: Boolean) {
-    GRAPHIC("Gráfico 10B", false),
+    GRAPHIC("Gráfico 15B", false),
     PARAMETRIC("Paramétrico", true),
     TONE_HIFI("Tono Hi-Fi", true)
 }
@@ -44,7 +53,7 @@ data class EqualizerPreset(
 data class EqualizerState(
     val enabled: Boolean = false,
     val mode: EqMode = EqMode.GRAPHIC,
-    val bandsDb: List<Float> = List(10) { 0f },
+    val bandsDb: List<Float> = List(15) { 0f },
     val preampDb: Float = 0f,
     val bassBoostPercent: Float = 0f,
     val selectedPreset: String = "Plano",
@@ -53,6 +62,8 @@ data class EqualizerState(
     val toneTrebleDb: Float = 0f,
     val balance: Float = 0f,
     val monoEnabled: Boolean = false,
+    val activeDevice: AudioOutputDevice = AudioOutputDevice.SPEAKER,
+    val perDeviceProfilesEnabled: Boolean = true,
     val engineLabel: String = "SikRep Biquad DSP 64-bit"
 )
 
@@ -79,9 +90,14 @@ object AudioEffectsHolder {
     private const val KEY_BALANCE = "eq_balance"
     private const val KEY_MONO = "eq_mono"
     private const val KEY_PARAM_PREFIX = "eq_param_"
+    private const val KEY_PER_DEVICE = "eq_per_device_profiles"
 
-    val bandFrequenciesHz = listOf(31f, 62f, 125f, 250f, 500f, 1000f, 2000f, 4000f, 8000f, 16000f)
-    val bandLabels = listOf("31", "62", "125", "250", "500", "1K", "2K", "4K", "8K", "16K")
+    val bandFrequenciesHz = listOf(
+        25f, 40f, 63f, 100f, 160f, 250f, 400f, 630f, 1000f, 1600f, 2500f, 4000f, 6300f, 10000f, 16000f
+    )
+    val bandLabels = listOf(
+        "25", "40", "63", "100", "160", "250", "400", "630", "1K", "1.6K", "2.5K", "4K", "6.3K", "10K", "16K"
+    )
 
     // 52 curated presets: 10 Free + 42 Pro
     val presets: List<EqualizerPreset> = listOf(
@@ -148,39 +164,106 @@ object AudioEffectsHolder {
     private var prefs: SharedPreferences? = null
 
     fun init(context: Context) {
-        if (prefs != null) return
+        if (prefs != null) {
+            refreshActiveDevice(context)
+            return
+        }
         val sp = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs = sp
+        val perDevice = sp.getBoolean(KEY_PER_DEVICE, true)
+        val device = detectCurrentOutputDevice(context)
+        _state.value = loadStateFromPrefs(sp, device, perDevice)
+    }
 
-        val loadedBands = (0 until 10).map { idx ->
-            sp.getFloat("$KEY_BAND_PREFIX$idx", 0f).coerceIn(-12f, 12f)
+    fun detectCurrentOutputDevice(context: Context): AudioOutputDevice {
+        val am = context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            ?: return AudioOutputDevice.SPEAKER
+        val outputs = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+        val isBt = outputs.any {
+            it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && it.type == AudioDeviceInfo.TYPE_BLE_HEADSET)
         }
-        val modeName = sp.getString(KEY_MODE, EqMode.GRAPHIC.name)
+        if (isBt) return AudioOutputDevice.BLUETOOTH
+        val isWired = outputs.any {
+            it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && it.type == AudioDeviceInfo.TYPE_USB_HEADSET)
+        }
+        if (isWired) return AudioOutputDevice.WIRED
+        return AudioOutputDevice.SPEAKER
+    }
+
+    fun refreshActiveDevice(context: Context) {
+        val sp = prefs ?: return
+        val detected = detectCurrentOutputDevice(context)
+        val cur = _state.value
+        if (cur.activeDevice != detected) {
+            if (cur.perDeviceProfilesEnabled) {
+                _state.value = loadStateFromPrefs(sp, detected, true)
+            } else {
+                _state.value = cur.copy(activeDevice = detected)
+            }
+        }
+    }
+
+    fun setActiveDevice(device: AudioOutputDevice) {
+        val sp = prefs ?: return
+        val cur = _state.value
+        if (cur.perDeviceProfilesEnabled) {
+            _state.value = loadStateFromPrefs(sp, device, true)
+        } else {
+            _state.value = cur.copy(activeDevice = device)
+        }
+    }
+
+    fun setPerDeviceProfilesEnabled(enabled: Boolean) {
+        val sp = prefs ?: return
+        sp.edit().putBoolean(KEY_PER_DEVICE, enabled).apply()
+        _state.value = _state.value.copy(perDeviceProfilesEnabled = enabled)
+        saveState(_state.value)
+    }
+
+    private fun devicePrefix(device: AudioOutputDevice, perDevice: Boolean): String =
+        if (perDevice) "${device.id}_" else ""
+
+    private fun loadStateFromPrefs(
+        sp: SharedPreferences,
+        device: AudioOutputDevice,
+        perDevice: Boolean
+    ): EqualizerState {
+        val p = if (perDevice && sp.contains("${device.id}_$KEY_ENABLED")) "${device.id}_" else ""
+        val loadedBands = (0 until bandFrequenciesHz.size).map { idx ->
+            sp.getFloat("$p$KEY_BAND_PREFIX$idx", 0f).coerceIn(-12f, 12f)
+        }
+        val modeName = sp.getString("$p$KEY_MODE", EqMode.GRAPHIC.name)
         val loadedMode = EqMode.entries.find { it.name == modeName } ?: EqMode.GRAPHIC
 
         val defaults = defaultParametricBands()
         val loadedParam = defaults.mapIndexed { idx, def ->
-            val enabled = sp.getBoolean("${KEY_PARAM_PREFIX}${idx}_en", def.enabled)
-            val freq = sp.getFloat("${KEY_PARAM_PREFIX}${idx}_fr", def.freqHz).coerceIn(20f, 20000f)
-            val gain = sp.getFloat("${KEY_PARAM_PREFIX}${idx}_gn", def.gainDb).coerceIn(-12f, 12f)
-            val q = sp.getFloat("${KEY_PARAM_PREFIX}${idx}_q", def.q).coerceIn(0.3f, 10f)
-            val typeName = sp.getString("${KEY_PARAM_PREFIX}${idx}_tp", def.type.name)
+            val enabled = sp.getBoolean("$p${KEY_PARAM_PREFIX}${idx}_en", def.enabled)
+            val freq = sp.getFloat("$p${KEY_PARAM_PREFIX}${idx}_fr", def.freqHz).coerceIn(20f, 20000f)
+            val gain = sp.getFloat("$p${KEY_PARAM_PREFIX}${idx}_gn", def.gainDb).coerceIn(-12f, 12f)
+            val q = sp.getFloat("$p${KEY_PARAM_PREFIX}${idx}_q", def.q).coerceIn(0.3f, 10f)
+            val typeName = sp.getString("$p${KEY_PARAM_PREFIX}${idx}_tp", def.type.name)
             val type = BiquadFilterType.entries.find { it.name == typeName } ?: def.type
             ParametricBand(enabled, freq, gain, q, type)
         }
 
-        _state.value = _state.value.copy(
-            enabled = sp.getBoolean(KEY_ENABLED, false),
+        return EqualizerState(
+            enabled = sp.getBoolean("$p$KEY_ENABLED", false),
             mode = loadedMode,
             bandsDb = loadedBands,
-            preampDb = sp.getFloat(KEY_PREAMP, 0f).coerceIn(-12f, 12f),
-            bassBoostPercent = sp.getFloat(KEY_BASS, 0f).coerceIn(0f, 1f),
-            selectedPreset = sp.getString(KEY_PRESET, "Plano") ?: "Plano",
+            preampDb = sp.getFloat("$p$KEY_PREAMP", 0f).coerceIn(-12f, 12f),
+            bassBoostPercent = sp.getFloat("$p$KEY_BASS", 0f).coerceIn(0f, 1f),
+            selectedPreset = sp.getString("$p$KEY_PRESET", "Plano") ?: "Plano",
             parametricBands = loadedParam,
-            toneBassDb = sp.getFloat(KEY_TONE_BASS, 0f).coerceIn(-12f, 12f),
-            toneTrebleDb = sp.getFloat(KEY_TONE_TREBLE, 0f).coerceIn(-12f, 12f),
-            balance = sp.getFloat(KEY_BALANCE, 0f).coerceIn(-1f, 1f),
-            monoEnabled = sp.getBoolean(KEY_MONO, false)
+            toneBassDb = sp.getFloat("$p$KEY_TONE_BASS", 0f).coerceIn(-12f, 12f),
+            toneTrebleDb = sp.getFloat("$p$KEY_TONE_TREBLE", 0f).coerceIn(-12f, 12f),
+            balance = sp.getFloat("$p$KEY_BALANCE", 0f).coerceIn(-1f, 1f),
+            monoEnabled = sp.getBoolean("$p$KEY_MONO", false),
+            activeDevice = device,
+            perDeviceProfilesEnabled = perDevice
         )
     }
 
@@ -197,8 +280,9 @@ object AudioEffectsHolder {
     }
 
     fun setBandGain(index: Int, gainDb: Float) {
-        if (index !in 0..9) return
+        if (index !in 0 until bandFrequenciesHz.size) return
         val updated = _state.value.bandsDb.toMutableList()
+        while (updated.size < bandFrequenciesHz.size) updated.add(0f)
         updated[index] = gainDb.coerceIn(-12f, 12f)
         updateState(_state.value.copy(bandsDb = updated, selectedPreset = "Personalizado"))
     }
@@ -238,11 +322,22 @@ object AudioEffectsHolder {
         updateState(_state.value.copy(monoEnabled = enabled))
     }
 
+    private fun resample10To15(b10: List<Float>): List<Float> {
+        if (b10.isEmpty()) return List(15) { 0f }
+        return List(15) { idx ->
+            val pos = idx * (b10.lastIndex.toFloat() / 14f)
+            val lo = pos.toInt().coerceIn(0, b10.lastIndex)
+            val hi = (lo + 1).coerceIn(0, b10.lastIndex)
+            val frac = pos - lo
+            (b10[lo] + (b10[hi] - b10[lo]) * frac).coerceIn(-12f, 12f)
+        }
+    }
+
     fun applyPreset(preset: EqualizerPreset) {
         updateState(
             _state.value.copy(
                 mode = EqMode.GRAPHIC,
-                bandsDb = preset.bandsDb.map { it.coerceIn(-12f, 12f) },
+                bandsDb = resample10To15(preset.bandsDb),
                 selectedPreset = preset.name
             )
         )
@@ -251,7 +346,7 @@ object AudioEffectsHolder {
     fun resetGraphic() {
         updateState(
             _state.value.copy(
-                bandsDb = List(10) { 0f },
+                bandsDb = List(bandFrequenciesHz.size) { 0f },
                 preampDb = 0f,
                 bassBoostPercent = 0f,
                 selectedPreset = "Plano"
@@ -289,7 +384,7 @@ object AudioEffectsHolder {
     fun reset() {
         updateState(
             _state.value.copy(
-                bandsDb = List(10) { 0f },
+                bandsDb = List(bandFrequenciesHz.size) { 0f },
                 preampDb = 0f,
                 bassBoostPercent = 0f,
                 selectedPreset = "Plano",
@@ -310,25 +405,27 @@ object AudioEffectsHolder {
     }
 
     private fun saveState(state: EqualizerState) {
+        val p = devicePrefix(state.activeDevice, state.perDeviceProfilesEnabled)
         prefs?.edit()?.apply {
-            putBoolean(KEY_ENABLED, state.enabled)
-            putString(KEY_MODE, state.mode.name)
-            putFloat(KEY_PREAMP, state.preampDb)
-            putFloat(KEY_BASS, state.bassBoostPercent)
-            putString(KEY_PRESET, state.selectedPreset)
-            putFloat(KEY_TONE_BASS, state.toneBassDb)
-            putFloat(KEY_TONE_TREBLE, state.toneTrebleDb)
-            putFloat(KEY_BALANCE, state.balance)
-            putBoolean(KEY_MONO, state.monoEnabled)
+            putBoolean(KEY_PER_DEVICE, state.perDeviceProfilesEnabled)
+            putBoolean("$p$KEY_ENABLED", state.enabled)
+            putString("$p$KEY_MODE", state.mode.name)
+            putFloat("$p$KEY_PREAMP", state.preampDb)
+            putFloat("$p$KEY_BASS", state.bassBoostPercent)
+            putString("$p$KEY_PRESET", state.selectedPreset)
+            putFloat("$p$KEY_TONE_BASS", state.toneBassDb)
+            putFloat("$p$KEY_TONE_TREBLE", state.toneTrebleDb)
+            putFloat("$p$KEY_BALANCE", state.balance)
+            putBoolean("$p$KEY_MONO", state.monoEnabled)
             state.bandsDb.forEachIndexed { idx, value ->
-                putFloat("$KEY_BAND_PREFIX$idx", value)
+                putFloat("$p$KEY_BAND_PREFIX$idx", value)
             }
             state.parametricBands.forEachIndexed { idx, band ->
-                putBoolean("${KEY_PARAM_PREFIX}${idx}_en", band.enabled)
-                putFloat("${KEY_PARAM_PREFIX}${idx}_fr", band.freqHz)
-                putFloat("${KEY_PARAM_PREFIX}${idx}_gn", band.gainDb)
-                putFloat("${KEY_PARAM_PREFIX}${idx}_q", band.q)
-                putString("${KEY_PARAM_PREFIX}${idx}_tp", band.type.name)
+                putBoolean("$p${KEY_PARAM_PREFIX}${idx}_en", band.enabled)
+                putFloat("$p${KEY_PARAM_PREFIX}${idx}_fr", band.freqHz)
+                putFloat("$p${KEY_PARAM_PREFIX}${idx}_gn", band.gainDb)
+                putFloat("$p${KEY_PARAM_PREFIX}${idx}_q", band.q)
+                putString("$p${KEY_PARAM_PREFIX}${idx}_tp", band.type.name)
             }
             apply()
         }

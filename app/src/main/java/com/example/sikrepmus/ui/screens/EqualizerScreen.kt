@@ -7,7 +7,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -15,8 +17,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bluetooth
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Speaker
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -63,6 +71,86 @@ fun EqualizerScreen(
     val secondary = MaterialTheme.colorScheme.secondary
 
     var selectedCategory by remember { mutableStateOf<PresetCategory?>(null) }
+    var showPresetsSheet by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        AudioEffectsHolder.refreshActiveDevice(context)
+    }
+
+    if (showPresetsSheet) {
+        val visiblePresets = remember(selectedCategory) {
+            if (selectedCategory == null) AudioEffectsHolder.presets
+            else AudioEffectsHolder.presets.filter { it.category == selectedCategory }
+        }
+        AlertDialog(
+            onDismissRequest = { showPresetsSheet = false },
+            title = { Text("Perfiles de Ecualizador (${AudioEffectsHolder.presets.size})") },
+            text = {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        item {
+                            FilterChip(
+                                selected = selectedCategory == null,
+                                onClick = { selectedCategory = null },
+                                label = { Text("Todos", fontSize = 11.sp) },
+                                shape = RoundedCornerShape(50)
+                            )
+                        }
+                        items(PresetCategory.entries) { cat ->
+                            FilterChip(
+                                selected = selectedCategory == cat,
+                                onClick = { selectedCategory = cat },
+                                label = { Text(cat.label, fontSize = 11.sp) },
+                                shape = RoundedCornerShape(50)
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    LazyColumn(modifier = Modifier.heightIn(max = 360.dp)) {
+                        items(visiblePresets, key = { it.name }) { preset ->
+                            val selected = state.selectedPreset == preset.name
+                            val locked = preset.isPro && !isPro
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        if (locked) {
+                                            showPresetsSheet = false
+                                            onRequirePro()
+                                        } else {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            AudioEffectsHolder.applyPreset(preset)
+                                            showPresetsSheet = false
+                                        }
+                                    }
+                                    .padding(vertical = 10.dp, horizontal = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = preset.name,
+                                    color = if (selected) primary else MaterialTheme.colorScheme.onSurface,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (locked) {
+                                    Icon(Icons.Rounded.Lock, contentDescription = "Pro", tint = primary, modifier = Modifier.size(16.dp))
+                                } else if (selected) {
+                                    Icon(Icons.Rounded.Check, contentDescription = null, tint = primary, modifier = Modifier.size(18.dp))
+                                }
+                            }
+                            HorizontalDivider(color = HairlineBorder)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showPresetsSheet = false }) { Text("Cerrar") }
+            }
+        )
+    }
 
     Column(
         modifier = Modifier
@@ -95,7 +183,7 @@ fun EqualizerScreen(
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         AudioEffectsHolder.resetCurrentMode()
                         val modeName = when (state.mode) {
-                            EqMode.GRAPHIC -> "Ecualizador Gráfico 10B"
+                            EqMode.GRAPHIC -> "Ecualizador Gráfico 15B"
                             EqMode.PARAMETRIC -> "Ecualizador Paramétrico"
                             EqMode.TONE_HIFI -> "Tono Hi-Fi"
                         }
@@ -119,6 +207,60 @@ fun EqualizerScreen(
                         checkedTrackColor = primary
                     )
                 )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // Per-device EQ profile bar (Parlante / Cable / Bluetooth)
+        Surface(
+            color = SurfaceLevel1,
+            shape = RoundedCornerShape(14.dp),
+            border = BorderStroke(1.dp, HairlineBorder),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Perfil por dispositivo (${state.activeDevice.label})",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Switch(
+                        checked = state.perDeviceProfilesEnabled,
+                        onCheckedChange = { AudioEffectsHolder.setPerDeviceProfilesEnabled(it) }
+                    )
+                }
+                if (state.perDeviceProfilesEnabled) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        AudioOutputDevice.entries.forEach { dev ->
+                            val active = state.activeDevice == dev
+                            val devIcon = when (dev) {
+                                AudioOutputDevice.SPEAKER -> Icons.Rounded.Speaker
+                                AudioOutputDevice.WIRED -> Icons.Rounded.Headphones
+                                AudioOutputDevice.BLUETOOTH -> Icons.Rounded.Bluetooth
+                            }
+                            FilterChip(
+                                selected = active,
+                                onClick = { AudioEffectsHolder.setActiveDevice(dev) },
+                                leadingIcon = {
+                                    Icon(devIcon, contentDescription = null, modifier = Modifier.size(14.dp))
+                                },
+                                label = { Text(dev.label, fontSize = 11.sp) },
+                                shape = RoundedCornerShape(50),
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -176,101 +318,41 @@ fun EqualizerScreen(
 
         when (state.mode) {
             EqMode.GRAPHIC -> {
-                // Category Filter for 52 Presets
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.fillMaxWidth()
+                // Presets Dropdown Selector
+                Surface(
+                    color = SurfaceLevel1,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, primary.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { showPresetsSheet = true }
                 ) {
-                    item {
-                        val allSelected = selectedCategory == null
-                        FilterChip(
-                            selected = allSelected,
-                            onClick = { selectedCategory = null },
-                            label = { Text("Todos (${AudioEffectsHolder.presets.size})", fontSize = 11.sp) },
-                            shape = RoundedCornerShape(50)
-                        )
-                    }
-                    items(PresetCategory.entries) { cat ->
-                        val catCount = AudioEffectsHolder.presets.count { it.category == cat }
-                        FilterChip(
-                            selected = selectedCategory == cat,
-                            onClick = { selectedCategory = cat },
-                            label = { Text("${cat.label} ($catCount)", fontSize = 11.sp) },
-                            shape = RoundedCornerShape(50)
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(6.dp))
-
-                // 52 Presets Row
-                val visiblePresets = remember(selectedCategory) {
-                    if (selectedCategory == null) AudioEffectsHolder.presets
-                    else AudioEffectsHolder.presets.filter { it.category == selectedCategory }
-                }
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    items(visiblePresets, key = { it.name }) { preset ->
-                        val selected = state.selectedPreset == preset.name
-                        val locked = preset.isPro && !isPro
-                        FilterChip(
-                            selected = selected,
-                            onClick = {
-                                if (locked) {
-                                    onRequirePro()
-                                } else {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    AudioEffectsHolder.applyPreset(preset)
-                                }
-                            },
-                            label = {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        text = preset.name,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                    )
-                                    if (locked) {
-                                        Spacer(modifier = Modifier.width(5.dp))
-                                        Icon(
-                                            Icons.Rounded.Lock,
-                                            contentDescription = "Pro",
-                                            tint = primary,
-                                            modifier = Modifier.size(12.dp)
-                                        )
-                                    }
-                                }
-                            },
-                            shape = RoundedCornerShape(50),
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = primary,
-                                selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-                                containerColor = SurfaceLevel2,
-                                labelColor = MaterialTheme.colorScheme.onSurface
-                            ),
-                            border = FilterChipDefaults.filterChipBorder(
-                                enabled = true,
-                                selected = selected,
-                                borderColor = HairlineBorder,
-                                selectedBorderColor = primary
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Rounded.Tune, contentDescription = null, tint = primary, modifier = Modifier.size(20.dp))
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Perfil / Preset",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                        )
+                            Text(
+                                text = state.selectedPreset,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        Icon(Icons.Rounded.ExpandMore, contentDescription = "Elegir preset", tint = primary)
                     }
-                }
-
-                if (state.selectedPreset == "Personalizado") {
-                    Text(
-                        text = "PRESET: PERSONALIZADO",
-                        style = MonoTabularStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold),
-                        color = primary,
-                        modifier = Modifier.padding(top = 6.dp)
-                    )
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // 10-band vertical faders
+                // 15-band vertical faders (scrollable horizontally)
                 Surface(
                     color = SurfaceLevel1,
                     shape = RoundedCornerShape(20.dp),
@@ -283,13 +365,15 @@ fun EqualizerScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
                                 .height(220.dp),
-                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            state.bandsDb.forEachIndexed { idx, gainDb ->
+                            AudioEffectsHolder.bandLabels.forEachIndexed { idx, freqLabel ->
+                                val gainDb = state.bandsDb.getOrElse(idx) { 0f }
                                 VerticalBandFader(
-                                    label = AudioEffectsHolder.bandLabels[idx],
+                                    label = freqLabel,
                                     gainDb = gainDb,
                                     enabled = state.enabled,
                                     accentColor = primary,
@@ -300,7 +384,7 @@ fun EqualizerScreen(
                                         }
                                         AudioEffectsHolder.setBandGain(idx, newGain)
                                     },
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier.width(36.dp)
                                 )
                             }
                         }

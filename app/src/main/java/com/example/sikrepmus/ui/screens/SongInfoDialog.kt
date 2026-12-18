@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Share
@@ -131,12 +132,20 @@ suspend fun extractAudioTechInfo(
 @Composable
 fun SongInfoDialog(
     song: Song,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onSaveMetadata: ((title: String, artist: String, album: String, genre: String, year: Int, trackNumber: Int) -> Unit)? = null
 ) {
     val context = LocalContext.current
     var techInfo by remember(song.id) { mutableStateOf<AudioTechInfo?>(null) }
     val coverModel = rememberSongCoverModel(song)
     var showFullCover by remember { mutableStateOf(false) }
+    var isEditing by remember(song.id) { mutableStateOf(false) }
+    var editTitle by remember(song.id) { mutableStateOf(song.title) }
+    var editArtist by remember(song.id) { mutableStateOf(song.artist) }
+    var editAlbum by remember(song.id) { mutableStateOf(song.album) }
+    var editGenre by remember(song.id) { mutableStateOf(song.genre ?: "") }
+    var editYear by remember(song.id) { mutableStateOf(if (song.year > 0) song.year.toString() else "") }
+    var editTrack by remember(song.id) { mutableStateOf(if (song.trackNumber > 0) song.trackNumber.toString() else "") }
 
     if (showFullCover) {
         Dialog(
@@ -228,8 +237,19 @@ fun SongInfoDialog(
                             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
                         )
                     }
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.Rounded.Close, contentDescription = null)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (onSaveMetadata != null) {
+                            IconButton(onClick = { isEditing = !isEditing }) {
+                                Icon(
+                                    Icons.Rounded.Edit,
+                                    contentDescription = "Editar información",
+                                    tint = if (isEditing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        IconButton(onClick = onDismiss) {
+                            Icon(Icons.Rounded.Close, contentDescription = null)
+                        }
                     }
                 }
 
@@ -326,15 +346,95 @@ fun SongInfoDialog(
                 Spacer(modifier = Modifier.height(24.dp))
 
                 // Metadata Fields
-                InfoField("Título", song.title)
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    InfoField("Pista", song.trackNumber.toString(), Modifier.weight(1f))
-                    InfoField("Disco", song.discNumber.toString(), Modifier.weight(1f))
-                    InfoField("Año", song.year.toString(), Modifier.weight(1f))
+                if (isEditing) {
+                    OutlinedTextField(
+                        value = editTitle,
+                        onValueChange = { editTitle = it },
+                        label = { Text("Título") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+                    )
+                    OutlinedTextField(
+                        value = editArtist,
+                        onValueChange = { editArtist = it },
+                        label = { Text("Artista") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+                    )
+                    OutlinedTextField(
+                        value = editAlbum,
+                        onValueChange = { editAlbum = it },
+                        label = { Text("Álbum") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+                    )
+                    OutlinedTextField(
+                        value = editGenre,
+                        onValueChange = { editGenre = it },
+                        label = { Text("Género") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = editTrack,
+                            onValueChange = { editTrack = it.filter { ch -> ch.isDigit() } },
+                            label = { Text("Pista") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = editYear,
+                            onValueChange = { editYear = it.filter { ch -> ch.isDigit() } },
+                            label = { Text("Año") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { isEditing = false },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text("Cancelar")
+                        }
+                        Button(
+                            onClick = {
+                                onSaveMetadata?.invoke(
+                                    editTitle.trim(),
+                                    editArtist.trim(),
+                                    editAlbum.trim(),
+                                    editGenre.trim(),
+                                    editYear.toIntOrNull() ?: 0,
+                                    editTrack.toIntOrNull() ?: 0
+                                )
+                                isEditing = false
+                            },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text("Guardar")
+                        }
+                    }
+                } else {
+                    InfoField("Título", song.title)
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        InfoField("Pista", song.trackNumber.toString(), Modifier.weight(1f))
+                        InfoField("Disco", song.discNumber.toString(), Modifier.weight(1f))
+                        InfoField("Año", song.year.toString(), Modifier.weight(1f))
+                    }
+                    InfoField("Género", song.genre ?: "Desconocido")
+                    InfoField("Artista", song.artist)
+                    InfoField("Álbum", song.album)
                 }
-                InfoField("Género", song.genre ?: "Desconocido")
-                InfoField("Artista", song.artist)
-                InfoField("Álbum", song.album)
 
                 Spacer(modifier = Modifier.height(24.dp))
 

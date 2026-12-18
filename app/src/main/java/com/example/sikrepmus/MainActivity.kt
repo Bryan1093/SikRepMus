@@ -102,6 +102,7 @@ class MainActivity : ComponentActivity() {
                 val searchResults by viewModel.searchResults.collectAsState()
                 val favoriteArtists by viewModel.favoriteArtists.collectAsState()
                 val favoriteAlbums by viewModel.favoriteAlbums.collectAsState()
+                val openPlayerOnSelect by viewModel.openPlayerOnSelect.collectAsState()
                 val isPlaying by viewModel.isPlaying
                 val currentPosition by viewModel.currentPosition
                 val totalDuration by viewModel.totalDuration
@@ -120,6 +121,19 @@ class MainActivity : ComponentActivity() {
                 var newPlaylistInPicker by remember { mutableStateOf("") }
                 var pendingDeleteSong by remember { mutableStateOf<Song?>(null) }
                 var legacyDeleteDialogSong by remember { mutableStateOf<Song?>(null) }
+                var playbackBannerText by remember { mutableStateOf<String?>(null) }
+
+                LaunchedEffect(Unit) {
+                    viewModel.playbackEventMessage.collect { msg ->
+                        playbackBannerText = msg
+                    }
+                }
+                LaunchedEffect(playbackBannerText) {
+                    if (playbackBannerText != null) {
+                        kotlinx.coroutines.delay(2600)
+                        playbackBannerText = null
+                    }
+                }
 
                 val deleteLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.StartIntentSenderForResult()
@@ -213,7 +227,19 @@ class MainActivity : ComponentActivity() {
                 infoDialogSong?.let { song ->
                     SongInfoDialog(
                         song = song,
-                        onDismiss = { infoDialogSong = null }
+                        onDismiss = { infoDialogSong = null },
+                        onSaveMetadata = { title, artist, album, genre, year, trackNumber ->
+                            viewModel.updateSongMetadata(song.id, title, artist, album, genre, year, trackNumber)
+                            infoDialogSong = song.copy(
+                                title = title.ifBlank { song.title },
+                                artist = artist.ifBlank { song.artist },
+                                album = album.ifBlank { song.album },
+                                genre = genre.ifBlank { null },
+                                year = year,
+                                trackNumber = trackNumber
+                            )
+                            Toast.makeText(this@MainActivity, "Información guardada", Toast.LENGTH_SHORT).show()
+                        }
                     )
                 }
 
@@ -394,10 +420,23 @@ class MainActivity : ComponentActivity() {
                                     currentSong = currentSong,
                                     isPlaying = isPlaying,
                                     isChristmasTheme = isChristmasTheme,
-                                    onSongClick = { viewModel.playSong(it) },
-                                    onPlayPlaylistSong = { list, s -> viewModel.playSongList(list, s) },
-                                    onPlayListInOrder = { viewModel.playListInOrder(it) },
-                                    onShuffleList = { viewModel.shuffleList(it) },
+                                    onSongClick = {
+                                        viewModel.setQueueSourceIsPlaylist(false)
+                                        viewModel.playSong(it)
+                                        if (openPlayerOnSelect) isNowPlayingVisible = true
+                                    },
+                                    onPlayPlaylistSong = { list, s ->
+                                        viewModel.playSongList(list, s)
+                                        if (openPlayerOnSelect) isNowPlayingVisible = true
+                                    },
+                                    onPlayListInOrder = {
+                                        viewModel.playListInOrder(it)
+                                        if (openPlayerOnSelect) isNowPlayingVisible = true
+                                    },
+                                    onShuffleList = {
+                                        viewModel.shuffleList(it)
+                                        if (openPlayerOnSelect) isNowPlayingVisible = true
+                                    },
                                     onMiniPlayerClick = { isNowPlayingVisible = true },
                                     onPlayPauseClick = { viewModel.togglePlayPause() },
                                     onPreviousClick = { viewModel.playPrevious() },
@@ -435,7 +474,8 @@ class MainActivity : ComponentActivity() {
                                     },
                                     onDeleteMultiple = { list ->
                                         list.firstOrNull()?.let { requestDeleteSong(it) }
-                                    }
+                                    },
+                                    onQueueSourceChanged = { viewModel.setQueueSourceIsPlaylist(it) }
                                 )
                                 1 -> EqualizerScreen(onRequirePro = { showProUpgrade = true })
                                 2 -> SearchScreen(
@@ -460,7 +500,11 @@ class MainActivity : ComponentActivity() {
                                         libSubScreen = "FilteredList"
                                         selectedTab = 0
                                     },
-                                    onSongClick = { viewModel.playSong(it) },
+                                    onSongClick = {
+                                        viewModel.setQueueSourceIsPlaylist(false)
+                                        viewModel.playSong(it)
+                                        if (openPlayerOnSelect) isNowPlayingVisible = true
+                                    },
                                     onMiniPlayerClick = { isNowPlayingVisible = true },
                                     onPlayPauseClick = { viewModel.togglePlayPause() },
                                     onPreviousClick = { viewModel.playPrevious() },
@@ -575,6 +619,29 @@ class MainActivity : ComponentActivity() {
 
                     if (isChristmasTheme) {
                         ChristmasAtmosphereOverlay(modifier = Modifier.fillMaxSize())
+                    }
+
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = playbackBannerText != null,
+                        enter = slideInVertically(initialOffsetY = { -it }) + fadeIn(),
+                        exit = slideOutVertically(targetOffsetY = { -it }) + fadeOut(),
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .statusBarsPadding()
+                            .padding(top = 12.dp)
+                    ) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.primary,
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
+                            shadowElevation = 10.dp
+                        ) {
+                            Text(
+                                text = playbackBannerText.orEmpty(),
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp)
+                            )
+                        }
                     }
                 }
             }

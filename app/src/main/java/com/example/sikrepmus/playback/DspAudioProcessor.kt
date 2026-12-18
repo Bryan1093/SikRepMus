@@ -20,7 +20,7 @@ import kotlin.math.tanh
 class DspAudioProcessor : BaseAudioProcessor() {
 
     companion object {
-        private const val MAX_STAGES = 12
+        private const val MAX_STAGES = 16
 
         data class BiquadCoeffs(
             val b0: Double,
@@ -107,10 +107,10 @@ class DspAudioProcessor : BaseAudioProcessor() {
             var totalMag = 10.0.pow(state.preampDb / 20.0)
             val activeStages = when (state.mode) {
                 EqMode.GRAPHIC -> {
-                    val bassOffsets = floatArrayOf(6f, 4f, 2f)
+                    val bassOffsets = floatArrayOf(6f, 5f, 3.5f, 2f)
                     AudioEffectsHolder.bandFrequenciesHz.mapIndexed { idx, f ->
                         val extra = if (idx < bassOffsets.size) bassOffsets[idx] * state.bassBoostPercent else 0f
-                        val gain = (state.bandsDb[idx] + extra).coerceIn(-12f, 12f)
+                        val gain = (state.bandsDb.getOrElse(idx) { 0f } + extra).coerceIn(-12f, 12f)
                         computeBiquad(BiquadFilterType.PEAKING, f.toDouble(), gain.toDouble(), 1.4, sampleRate.toDouble())
                     }
                 }
@@ -286,10 +286,10 @@ class DspAudioProcessor : BaseAudioProcessor() {
 
         when (state.mode) {
             EqMode.GRAPHIC -> {
-                val bassOffsets = floatArrayOf(6f, 4f, 2f)
+                val bassOffsets = floatArrayOf(6f, 5f, 3.5f, 2f)
                 for (idx in AudioEffectsHolder.bandFrequenciesHz.indices) {
                     val extra = if (idx < bassOffsets.size) bassOffsets[idx] * state.bassBoostPercent else 0f
-                    val gain = (state.bandsDb[idx] + extra).coerceIn(-12f, 12f)
+                    val gain = (state.bandsDb.getOrElse(idx) { 0f } + extra).coerceIn(-12f, 12f)
                     if (gain > maxPositiveBoost) maxPositiveBoost = gain.toDouble()
                     if (abs(gain) > 0.05f && count < MAX_STAGES) {
                         val c = computeBiquad(

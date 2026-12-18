@@ -24,9 +24,12 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
@@ -67,6 +70,14 @@ class MusicViewModel(
 
     private val _autoResumeHeadset = MutableStateFlow(repository.getAutoResumeHeadset())
     val autoResumeHeadset: StateFlow<Boolean> = _autoResumeHeadset.asStateFlow()
+
+    private val _openPlayerOnSelect = MutableStateFlow(repository.getOpenPlayerOnSelect())
+    val openPlayerOnSelect: StateFlow<Boolean> = _openPlayerOnSelect.asStateFlow()
+
+    private val _playbackEventMessage = MutableSharedFlow<String>(extraBufferCapacity = 2)
+    val playbackEventMessage: SharedFlow<String> = _playbackEventMessage.asSharedFlow()
+
+    private var activeQueueIsPlaylist = false
 
     private val _favoriteArtists = MutableStateFlow(repository.getFavoriteArtists())
     val favoriteArtists: StateFlow<Set<String>> = _favoriteArtists.asStateFlow()
@@ -171,6 +182,13 @@ class MusicViewModel(
                 override fun onPlaybackStateChanged(playbackState: Int) {
                     if (playbackState == Player.STATE_READY) {
                         updateDuration()
+                    } else if (playbackState == Player.STATE_ENDED &&
+                        repeatMode.intValue == Player.REPEAT_MODE_OFF &&
+                        _queue.value.isNotEmpty()
+                    ) {
+                        _playbackEventMessage.tryEmit(
+                            if (activeQueueIsPlaylist) "Fin de la playlist" else "Fin de la cola"
+                        )
                     }
                 }
 
@@ -442,6 +460,41 @@ class MusicViewModel(
     fun setAutoResumeHeadset(enabled: Boolean) {
         _autoResumeHeadset.value = enabled
         repository.setAutoResumeHeadset(enabled)
+    }
+
+    fun setOpenPlayerOnSelect(enabled: Boolean) {
+        _openPlayerOnSelect.value = enabled
+        repository.setOpenPlayerOnSelect(enabled)
+    }
+
+    fun setQueueSourceIsPlaylist(isPlaylist: Boolean) {
+        activeQueueIsPlaylist = isPlaylist
+    }
+
+    fun updateSongMetadata(
+        songId: Long,
+        title: String,
+        artist: String,
+        album: String,
+        genre: String?,
+        year: Int,
+        trackNumber: Int
+    ) {
+        viewModelScope.launch {
+            repository.updateSongMetadata(songId, title, artist, album, genre, year, trackNumber)
+        }
+        currentSong.value?.let { cur ->
+            if (cur.id == songId) {
+                currentSong.value = cur.copy(
+                    title = title.trim().ifBlank { cur.title },
+                    artist = artist.trim().ifBlank { cur.artist },
+                    album = album.trim().ifBlank { cur.album },
+                    genre = genre?.trim()?.takeIf { it.isNotBlank() },
+                    year = year,
+                    trackNumber = trackNumber
+                )
+            }
+        }
     }
 
     fun createPlaylist(name: String, initialSongId: Long? = null) {
