@@ -49,6 +49,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -56,6 +59,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.Player
@@ -1189,8 +1193,11 @@ fun NowPlayingScreen(
         }
         val queueListState = rememberLazyListState(initialFirstVisibleItemIndex = currentIdx)
 
+        val queueSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val queueConsumeScroll = rememberConsumeSheetNestedScroll()
         ModalBottomSheet(
             onDismissRequest = { showQueueSheet = false },
+            sheetState = queueSheetState,
             containerColor = MaterialTheme.colorScheme.surface
         ) {
             Column(
@@ -1242,7 +1249,9 @@ fun NowPlayingScreen(
                 } else {
                     LazyColumn(
                         state = queueListState,
-                        modifier = Modifier.heightIn(max = 420.dp),
+                        modifier = Modifier
+                            .heightIn(max = 420.dp)
+                            .nestedScroll(queueConsumeScroll),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         itemsIndexed(queue) { index, qSong ->
@@ -1370,8 +1379,11 @@ fun NowPlayingScreen(
             }
         }
 
+        val lyricsSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val lyricsConsumeScroll = rememberConsumeSheetNestedScroll()
         ModalBottomSheet(
             onDismissRequest = { showLyricsSheet = false },
+            sheetState = lyricsSheetState,
             containerColor = MaterialTheme.colorScheme.surface
         ) {
             Column(
@@ -1775,7 +1787,9 @@ fun NowPlayingScreen(
                                 }
                                 LazyColumn(
                                     state = listState,
-                                    modifier = Modifier.heightIn(max = 420.dp),
+                                    modifier = Modifier
+                                        .heightIn(max = 420.dp)
+                                        .nestedScroll(lyricsConsumeScroll),
                                     verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     itemsIndexed(loaded.lines) { idx, line ->
@@ -1843,8 +1857,11 @@ fun NowPlayingScreen(
             }
         }
 
+        val coverSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val coverConsumeScroll = rememberConsumeSheetNestedScroll()
         ModalBottomSheet(
             onDismissRequest = { showCoverSheet = false },
+            sheetState = coverSheetState,
             containerColor = MaterialTheme.colorScheme.surface
         ) {
             Column(
@@ -1999,7 +2016,9 @@ fun NowPlayingScreen(
                     candidates.isNotEmpty() -> {
                         LazyVerticalGrid(
                             columns = GridCells.Fixed(3),
-                            modifier = Modifier.heightIn(max = 300.dp),
+                            modifier = Modifier
+                                .heightIn(max = 300.dp)
+                                .nestedScroll(coverConsumeScroll),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
@@ -2087,8 +2106,11 @@ fun NowPlayingScreen(
             base.sortedByDescending { it.id in favoritePresetIds }
         }
 
+        val visualSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val visualConsumeScroll = rememberConsumeSheetNestedScroll()
         ModalBottomSheet(
             onDismissRequest = { showVisualSheet = false },
+            sheetState = visualSheetState,
             containerColor = MaterialTheme.colorScheme.surface
         ) {
             Column(
@@ -2244,7 +2266,9 @@ fun NowPlayingScreen(
                 }
 
                 LazyColumn(
-                    modifier = Modifier.heightIn(max = 380.dp),
+                    modifier = Modifier
+                        .heightIn(max = 380.dp)
+                        .nestedScroll(visualConsumeScroll),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     items(filteredPresets, key = { it.id }) { preset ->
@@ -2438,6 +2462,22 @@ private fun WaveformSeekBar(
                 cornerRadius = CornerRadius(needleW / 2f, needleW / 2f)
             )
         }
+    }
+}
+
+@Composable
+private fun rememberConsumeSheetNestedScroll(): NestedScrollConnection = remember {
+    object : NestedScrollConnection {
+        override fun onPostScroll(
+            consumed: Offset,
+            available: Offset,
+            source: NestedScrollSource
+        ): Offset = available
+
+        override suspend fun onPostFling(
+            consumed: Velocity,
+            available: Velocity
+        ): Velocity = available
     }
 }
 
