@@ -15,9 +15,11 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
@@ -40,6 +42,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -829,25 +834,22 @@ fun NowPlayingScreen(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Progress Slider with Tabular Mono Timers
+                // Waveform SeekBar with Tabular Mono Timers
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    Slider(
-                        value = displayPosition.toFloat(),
-                        onValueChange = {
+                    WaveformSeekBar(
+                        songId = song.id,
+                        currentPosition = displayPosition,
+                        totalDuration = totalDuration,
+                        isDragging = isDragging,
+                        accentColor = primary,
+                        onDragStartOrChange = { pos ->
                             isDragging = true
-                            dragPosition = it.toLong()
+                            dragPosition = pos
                         },
-                        onValueChangeFinished = {
-                            onSeek(dragPosition)
+                        onDragEnd = { pos ->
+                            onSeek(pos)
                             isDragging = false
-                        },
-                        valueRange = 0f..(totalDuration.coerceAtLeast(1L).toFloat()),
-                        colors = SliderDefaults.colors(
-                            thumbColor = Color.White,
-                            activeTrackColor = primary,
-                            inactiveTrackColor = Color.White.copy(alpha = 0.16f)
-                        ),
-                        modifier = Modifier.fillMaxWidth()
+                        }
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
@@ -855,8 +857,11 @@ fun NowPlayingScreen(
                     ) {
                         Text(
                             text = formatTime(displayPosition),
-                            style = MonoTabularStyle.copy(fontSize = 12.sp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            style = MonoTabularStyle.copy(
+                                fontSize = 12.sp,
+                                fontWeight = if (isDragging) FontWeight.Bold else FontWeight.Normal
+                            ),
+                            color = if (isDragging) primary else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
                             text = formatTime(totalDuration),
@@ -2302,6 +2307,120 @@ fun NowPlayingScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun WaveformSeekBar(
+    songId: Long,
+    currentPosition: Long,
+    totalDuration: Long,
+    isDragging: Boolean,
+    accentColor: Color,
+    onDragStartOrChange: (Long) -> Unit,
+    onDragEnd: (Long) -> Unit
+) {
+    val haptics = LocalHapticFeedback.current
+    val barsCount = 56
+    val barHeights = remember(songId) {
+        val rnd = java.util.Random(songId * 31L + 17L)
+        FloatArray(barsCount) { idx ->
+            val env = 0.45f + 0.55f * kotlin.math.sin((idx.toFloat() / barsCount) * kotlin.math.PI).toFloat()
+            (0.24f + rnd.nextFloat() * 0.76f) * env
+        }
+    }
+    val safeDuration = totalDuration.coerceAtLeast(1L)
+    val fraction = (currentPosition.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(54.dp)
+    ) {
+        if (isDragging) {
+            Surface(
+                color = accentColor,
+                shape = RoundedCornerShape(50),
+                shadowElevation = 6.dp,
+                modifier = Modifier.align(Alignment.TopCenter)
+            ) {
+                Text(
+                    text = formatTime(currentPosition),
+                    style = MonoTabularStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.Black),
+                    color = Color.Black,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
+                )
+            }
+        }
+
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(36.dp)
+                .align(Alignment.BottomCenter)
+                .pointerInput(songId, safeDuration) {
+                    detectTapGestures { offset ->
+                        val ratio = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                        val target = (ratio * safeDuration).toLong()
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onDragEnd(target)
+                    }
+                }
+                .pointerInput(songId, safeDuration) {
+                    var latestPos = currentPosition
+                    detectHorizontalDragGestures(
+                        onDragStart = { offset ->
+                            val ratio = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                            latestPos = (ratio * safeDuration).toLong()
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onDragStartOrChange(latestPos)
+                        },
+                        onHorizontalDrag = { change, _ ->
+                            change.consume()
+                            val ratio = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                            latestPos = (ratio * safeDuration).toLong()
+                            onDragStartOrChange(latestPos)
+                        },
+                        onDragEnd = { onDragEnd(latestPos) },
+                        onDragCancel = { onDragEnd(latestPos) }
+                    )
+                }
+        ) {
+            val slotW = size.width / barsCount
+            val barW = (slotW * 0.56f).coerceIn(3f, 8f)
+            val corner = CornerRadius(barW / 2f, barW / 2f)
+            val maxH = size.height * 0.86f
+            val centerY = size.height * 0.5f
+            val playheadX = fraction * size.width
+
+            for (i in 0 until barsCount) {
+                val barCenterX = (i + 0.5f) * slotW
+                val h = (barHeights[i] * maxH).coerceAtLeast(4f)
+                val isPlayed = barCenterX <= playheadX
+                val barColor = if (isPlayed) accentColor else Color.White.copy(alpha = 0.22f)
+                drawRoundRect(
+                    color = barColor,
+                    topLeft = Offset(barCenterX - barW / 2f, centerY - h / 2f),
+                    size = Size(barW, h),
+                    cornerRadius = corner
+                )
+            }
+
+            // Glowing playhead needle
+            val needleW = 3.5.dp.toPx()
+            drawRoundRect(
+                color = accentColor.copy(alpha = 0.35f),
+                topLeft = Offset(playheadX - needleW, 0f),
+                size = Size(needleW * 2f, size.height),
+                cornerRadius = CornerRadius(needleW, needleW)
+            )
+            drawRoundRect(
+                color = Color.White,
+                topLeft = Offset(playheadX - needleW / 2f, 2f),
+                size = Size(needleW, size.height - 4f),
+                cornerRadius = CornerRadius(needleW / 2f, needleW / 2f)
+            )
         }
     }
 }
