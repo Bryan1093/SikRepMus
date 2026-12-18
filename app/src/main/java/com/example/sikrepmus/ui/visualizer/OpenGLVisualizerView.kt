@@ -61,6 +61,7 @@ object VisualPrefs {
     private const val KEY_VISUAL_MODE = "visual_mode_key"
     private const val KEY_SHOW_PCM_WAVE = "visual_show_pcm_wave"
     private const val KEY_FAVORITE_PRESETS = "visual_favorite_presets"
+    private const val KEY_RING_STYLE = "visual_ring_style"
 
     fun getAutoChangeMode(context: Context): VisualAutoChangeMode {
         val sp = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -115,6 +116,19 @@ object VisualPrefs {
             .putStringSet(KEY_FAVORITE_PRESETS, current)
             .apply()
         return current
+    }
+
+    fun getRingStyle(context: Context): EstiloAnillo {
+        val sp = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val saved = sp.getString(KEY_RING_STYLE, EstiloAnillo.BARRAS.id)
+        return EstiloAnillo.entries.find { it.id == saved } ?: EstiloAnillo.BARRAS
+    }
+
+    fun setRingStyle(context: Context, style: EstiloAnillo) {
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_RING_STYLE, style.id)
+            .apply()
     }
 }
 

@@ -38,6 +38,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.sikrepmus.billing.ProManager
 import com.example.sikrepmus.data.local.entities.FolderEntity
+import com.example.sikrepmus.data.repository.AppFontSize
+import com.example.sikrepmus.data.repository.CoverSwipeAnimation
 import com.example.sikrepmus.ui.theme.AppThemeManager
 import com.example.sikrepmus.ui.theme.AppVisualTheme
 import com.example.sikrepmus.ui.theme.HairlineBorder
@@ -62,6 +64,9 @@ fun SettingsScreen(
     val hideLongTracks by viewModel.hideLongTracks.collectAsState()
     val autoResumeHeadset by viewModel.autoResumeHeadset.collectAsState()
     val openPlayerOnSelect by viewModel.openPlayerOnSelect.collectAsState()
+    val bassHapticsEnabled by viewModel.bassHapticsEnabled.collectAsState()
+    val coverSwipeAnimation by viewModel.coverSwipeAnimation.collectAsState()
+    val appFontSize by viewModel.appFontSize.collectAsState()
     val excludedFolders by viewModel.excludedFolders.collectAsState()
     val activeTheme by AppThemeManager.theme.collectAsState()
     val isPro by ProManager.isPro.collectAsState()
@@ -558,6 +563,90 @@ fun SettingsScreen(
                                 checked = openPlayerOnSelect,
                                 onCheckedChange = { viewModel.setOpenPlayerOnSelect(it) }
                             )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Surface(
+                        color = SurfaceLevel1,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, HairlineBorder),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Vibración reactiva a los graves",
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = "Pulso háptico sutil al ritmo del bajo mientras escuchás música.",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 11.sp
+                                )
+                            }
+                            Switch(
+                                checked = bassHapticsEnabled,
+                                onCheckedChange = { viewModel.setBassHapticsEnabled(it) }
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Surface(
+                        color = SurfaceLevel1,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, HairlineBorder),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                            Text(
+                                text = "Animación al deslizar portada",
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(CoverSwipeAnimation.entries) { anim ->
+                                    FilterChip(
+                                        selected = coverSwipeAnimation == anim,
+                                        onClick = { viewModel.setCoverSwipeAnimation(anim) },
+                                        label = { Text(anim.label, fontSize = 11.sp) },
+                                        shape = RoundedCornerShape(50)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Surface(
+                        color = SurfaceLevel1,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, HairlineBorder),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                            Text(
+                                text = "Tamaño de letra",
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                AppFontSize.entries.forEach { sz ->
+                                    FilterChip(
+                                        selected = appFontSize == sz,
+                                        onClick = { viewModel.setAppFontSize(sz) },
+                                        label = { Text(sz.label, fontSize = 12.sp) },
+                                        shape = RoundedCornerShape(50)
+                                    )
+                                }
+                            }
                         }
                     }
                 }

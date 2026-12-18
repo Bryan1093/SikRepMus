@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -43,6 +44,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -90,8 +93,15 @@ class MainActivity : ComponentActivity() {
             val resolvedAccent = AppThemeManager.resolveAccent(activeTheme, artworkColors.accent)
             val isChristmasTheme = activeTheme == AppVisualTheme.CHRISTMAS && ProManager.isPro.collectAsState().value
             val isPro by ProManager.isPro.collectAsState()
+            val appFontSize by viewModel.appFontSize.collectAsState()
+            val coverSwipeAnimation by viewModel.coverSwipeAnimation.collectAsState()
+            val bassHapticsEnabled by viewModel.bassHapticsEnabled.collectAsState()
+            val baseDensity = LocalDensity.current
             var showProUpgrade by remember { mutableStateOf(false) }
 
+            CompositionLocalProvider(
+                LocalDensity provides Density(baseDensity.density, baseDensity.fontScale * appFontSize.scale)
+            ) {
             SikRepMusTheme(accentColor = resolvedAccent) {
                 val songs by viewModel.songs.collectAsState()
                 val playlists by viewModel.playlists.collectAsState()
@@ -575,6 +585,8 @@ class MainActivity : ComponentActivity() {
                                     isNowPlayingVisible = false
                                     selectedTab = 1
                                 },
+                                coverSwipeAnimation = coverSwipeAnimation,
+                                bassHapticsEnabled = bassHapticsEnabled,
                                 onOptionClick = { option ->
                                     when (option) {
                                         "Artist" -> {
@@ -644,6 +656,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
+            }
             }
         }
     }

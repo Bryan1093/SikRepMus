@@ -356,9 +356,7 @@ object CoverArtManager {
                 }
             }
 
-            appendUnique(searchItunes(trimmed, entity = "album", limit = 20))
-            appendUnique(searchItunes(trimmed, entity = "song", limit = 20))
-            appendUnique(searchCoverArtArchive(trimmed, limit = 10))
+            appendUnique(searchCoverArtArchive(trimmed, limit = 25))
 
             combined.take(40)
         }
@@ -380,30 +378,6 @@ object CoverArtManager {
         .replace(Regex("""\([^)]*(?:official|video|audio|lyric|hd|4k|remaster)[^)]*\)""", RegexOption.IGNORE_CASE), "")
         .replace(Regex("""\[[^]]*]"""), "")
         .trim()
-
-    private fun searchItunes(query: String, entity: String, limit: Int): List<OnlineCoverCandidate> = runCatching {
-        val encoded = URLEncoder.encode(query, "UTF-8")
-        val url = "https://itunes.apple.com/search?term=$encoded&media=music&entity=$entity&limit=$limit"
-        val body = executeGet(url) ?: return emptyList()
-        val results = JSONObject(body).optJSONArray("results") ?: return emptyList()
-        val list = mutableListOf<OnlineCoverCandidate>()
-        for (i in 0 until results.length()) {
-            val item = results.optJSONObject(i) ?: continue
-            val art100 = item.optString("artworkUrl100", "").trim()
-            if (art100.isEmpty()) continue
-            val highRes = art100.replace("100x100bb", "600x600bb")
-            val itemTitle = item.optString("trackName", "").ifBlank { item.optString("collectionName", "") }
-            list.add(
-                OnlineCoverCandidate(
-                    title = itemTitle,
-                    artist = item.optString("artistName", ""),
-                    previewUrl = art100.replace("100x100bb", "300x300bb"),
-                    highResUrl = highRes
-                )
-            )
-        }
-        list
-    }.getOrDefault(emptyList())
 
     private fun searchCoverArtArchive(query: String, limit: Int): List<OnlineCoverCandidate> = runCatching {
         val encoded = URLEncoder.encode(query, "UTF-8")

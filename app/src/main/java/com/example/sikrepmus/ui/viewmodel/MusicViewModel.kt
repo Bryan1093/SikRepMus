@@ -18,6 +18,8 @@ import com.example.sikrepmus.data.local.dao.FolderDao
 import com.example.sikrepmus.data.local.entities.FolderEntity
 import com.example.sikrepmus.data.local.entities.PlaylistEntity
 import com.example.sikrepmus.data.model.Song
+import com.example.sikrepmus.data.repository.AppFontSize
+import com.example.sikrepmus.data.repository.CoverSwipeAnimation
 import com.example.sikrepmus.data.repository.MusicRepository
 import com.example.sikrepmus.playback.PlaybackService
 import com.google.common.util.concurrent.ListenableFuture
@@ -73,6 +75,15 @@ class MusicViewModel(
 
     private val _openPlayerOnSelect = MutableStateFlow(repository.getOpenPlayerOnSelect())
     val openPlayerOnSelect: StateFlow<Boolean> = _openPlayerOnSelect.asStateFlow()
+
+    private val _coverSwipeAnimation = MutableStateFlow(repository.getCoverSwipeAnimation())
+    val coverSwipeAnimation: StateFlow<CoverSwipeAnimation> = _coverSwipeAnimation.asStateFlow()
+
+    private val _bassHapticsEnabled = MutableStateFlow(repository.getBassHapticsEnabled())
+    val bassHapticsEnabled: StateFlow<Boolean> = _bassHapticsEnabled.asStateFlow()
+
+    private val _appFontSize = MutableStateFlow(repository.getAppFontSize())
+    val appFontSize: StateFlow<AppFontSize> = _appFontSize.asStateFlow()
 
     private val _playbackEventMessage = MutableSharedFlow<String>(extraBufferCapacity = 2)
     val playbackEventMessage: SharedFlow<String> = _playbackEventMessage.asSharedFlow()
@@ -465,6 +476,21 @@ class MusicViewModel(
     fun setOpenPlayerOnSelect(enabled: Boolean) {
         _openPlayerOnSelect.value = enabled
         repository.setOpenPlayerOnSelect(enabled)
+    }
+
+    fun setCoverSwipeAnimation(anim: CoverSwipeAnimation) {
+        _coverSwipeAnimation.value = anim
+        repository.setCoverSwipeAnimation(anim)
+    }
+
+    fun setBassHapticsEnabled(enabled: Boolean) {
+        _bassHapticsEnabled.value = enabled
+        repository.setBassHapticsEnabled(enabled)
+    }
+
+    fun setAppFontSize(size: AppFontSize) {
+        _appFontSize.value = size
+        repository.setAppFontSize(size)
     }
 
     fun setQueueSourceIsPlaylist(isPlaylist: Boolean) {

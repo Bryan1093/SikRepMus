@@ -1,7 +1,12 @@
 package com.example.sikrepmus.ui.screens
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -50,6 +55,7 @@ import androidx.compose.ui.unit.sp
 import androidx.media3.common.Player
 import coil.compose.AsyncImage
 import com.example.sikrepmus.data.model.Song
+import com.example.sikrepmus.data.repository.CoverSwipeAnimation
 import com.example.sikrepmus.playback.AudioVisualizerBus
 import com.example.sikrepmus.playback.VisualizerData
 import com.example.sikrepmus.ui.components.MusicVisualizer
@@ -60,6 +66,8 @@ import com.example.sikrepmus.ui.theme.MonoTabularStyle
 import com.example.sikrepmus.ui.theme.ObsidianBg
 import com.example.sikrepmus.ui.theme.SantaHatOverlay
 import com.example.sikrepmus.ui.theme.SurfaceLevel2
+import com.example.sikrepmus.ui.visualizer.AnilloEspectro
+import com.example.sikrepmus.ui.visualizer.EstiloAnillo
 import com.example.sikrepmus.ui.visualizer.GpuVisualPreset
 import com.example.sikrepmus.ui.visualizer.OpenGLMusicVisualizer
 import com.example.sikrepmus.ui.visualizer.VisualAutoChangeMode
@@ -88,6 +96,7 @@ private enum class LyricsSheetMode {
 
 sealed interface ActiveVisualMode {
     data class Gpu(val preset: GpuVisualPreset) : ActiveVisualMode
+    data class SpectrumRing(val estilo: EstiloAnillo) : ActiveVisualMode
     data object Bars2D : ActiveVisualMode
     data object Wave2D : ActiveVisualMode
     data object Off : ActiveVisualMode
@@ -95,6 +104,7 @@ sealed interface ActiveVisualMode {
     val label: String
         get() = when (this) {
             is Gpu -> preset.label
+            is SpectrumRing -> "Anillo (${estilo.etiqueta})"
             Bars2D -> "Barras 2D"
             Wave2D -> "Ondas 2D"
             Off -> "Apagado"
@@ -103,6 +113,7 @@ sealed interface ActiveVisualMode {
 
 private fun ActiveVisualMode.toPrefKey(): String = when (this) {
     is ActiveVisualMode.Gpu -> "gpu:${preset.id}"
+    is ActiveVisualMode.SpectrumRing -> "ring:${estilo.id}"
     ActiveVisualMode.Bars2D -> "bars2d"
     ActiveVisualMode.Wave2D -> "wave2d"
     ActiveVisualMode.Off -> "off"
@@ -113,6 +124,16 @@ private fun parseVisualModeKey(key: String, isPro: Boolean): ActiveVisualMode {
         key == "off" -> ActiveVisualMode.Off
         key == "bars2d" -> ActiveVisualMode.Bars2D
         key == "wave2d" -> ActiveVisualMode.Wave2D
+        key.startsWith("ring:") -> {
+            if (isPro) {
+                val id = key.removePrefix("ring:")
+                val estilo = EstiloAnillo.entries.find { it.id == id } ?: EstiloAnillo.BARRAS
+                ActiveVisualMode.SpectrumRing(estilo)
+            } else {
+                val fallback = VisualPresetsCatalog.all.firstOrNull { !it.isPro } ?: VisualPresetsCatalog.all.first()
+                ActiveVisualMode.Gpu(fallback)
+            }
+        }
         key.startsWith("gpu:") -> {
             val id = key.removePrefix("gpu:")
             val found = VisualPresetsCatalog.all.find { it.id == id && (!it.isPro || isPro) }
@@ -155,10 +176,44 @@ fun NowPlayingScreen(
     onCancelSleepTimer: () -> Unit = {},
     onAddToPlaylist: () -> Unit = {},
     onOpenEqualizer: () -> Unit = {},
+    coverSwipeAnimation: CoverSwipeAnimation = CoverSwipeAnimation.DESCENSO,
+    bassHapticsEnabled: Boolean = false,
     onOptionClick: (String) -> Unit
 ) {
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
+
+    LaunchedEffect(bassHapticsEnabled, isPlaying) {
+        if (!bassHapticsEnabled || !isPlaying) return@LaunchedEffect
+        val vibrator = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+            }
+        }.getOrNull() ?: return@LaunchedEffect
+        if (!vibrator.hasVibrator()) return@LaunchedEffect
+
+        var avgBass = 0f
+        var lastVibMs = 0L
+        AudioVisualizerBus.data.collect { data ->
+            avgBass = avgBass * 0.90f + data.bass * 0.10f
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (data.bass - avgBass > 0.22f && data.bass > 0.45f && now - lastVibMs >= 180L) {
+                lastVibMs = now
+                runCatching {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        val amp = (data.bass * 175f).toInt().coerceIn(45, 190)
+                        vibrator.vibrate(VibrationEffect.createOneShot(18L, amp))
+                    } else {
+                        @Suppress("DEPRECATION")
+                        vibrator.vibrate(18L)
+                    }
+                }
+            }
+        }
+    }
     var isDragging by remember { mutableStateOf(false) }
     var dragPosition by remember { mutableLongStateOf(0L) }
     val displayPosition = if (isDragging) dragPosition else currentPosition
@@ -526,24 +581,73 @@ fun NowPlayingScreen(
                     label = "albumScale"
                 )
 
+                val ringMode = visualMode as? ActiveVisualMode.SpectrumRing
+                val coverShape = if (ringMode != null) CircleShape else RoundedCornerShape(26.dp)
+
                 Box(
                     modifier = Modifier
                         .weight(1f, fill = false)
                         .aspectRatio(1f)
-                        .padding(10.dp)
+                        .padding(10.dp),
+                    contentAlignment = Alignment.Center
                 ) {
+                    if (ringMode != null) {
+                        AnilloEspectro(
+                            estilo = ringMode.estilo,
+                            reproduciendo = isPlaying,
+                            colorAcento = primary,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
                     Surface(
                         modifier = Modifier
-                            .fillMaxSize()
+                            .fillMaxSize(if (ringMode != null) 0.66f else 1f)
                             .graphicsLayer {
-                                scaleX = albumScale
-                                scaleY = albumScale
-                                translationX = animatedOffsetX
-                                rotationZ = (animatedOffsetX / 35f).coerceIn(-6f, 6f)
+                                val absX = kotlin.math.abs(animatedOffsetX)
+                                when (coverSwipeAnimation) {
+                                    CoverSwipeAnimation.DESLIZAR -> {
+                                        scaleX = albumScale
+                                        scaleY = albumScale
+                                        translationX = animatedOffsetX
+                                    }
+                                    CoverSwipeAnimation.SOBRE_DESLIZAR -> {
+                                        scaleX = albumScale
+                                        scaleY = albumScale
+                                        translationX = animatedOffsetX * 1.18f
+                                        alpha = (1f - absX / 520f).coerceIn(0.45f, 1f)
+                                    }
+                                    CoverSwipeAnimation.CASCADA -> {
+                                        val s = albumScale * (1f - absX / 900f).coerceIn(0.76f, 1f)
+                                        scaleX = s
+                                        scaleY = s
+                                        translationX = animatedOffsetX
+                                        translationY = absX * 0.22f
+                                    }
+                                    CoverSwipeAnimation.CUBO -> {
+                                        scaleX = albumScale
+                                        scaleY = albumScale
+                                        translationX = animatedOffsetX * 0.72f
+                                        rotationY = (animatedOffsetX / 7f).coerceIn(-38f, 38f)
+                                        cameraDistance = 14f * density
+                                    }
+                                    CoverSwipeAnimation.ROTAR -> {
+                                        scaleX = albumScale
+                                        scaleY = albumScale
+                                        translationX = animatedOffsetX
+                                        rotationZ = (animatedOffsetX / 12f).coerceIn(-22f, 22f)
+                                    }
+                                    CoverSwipeAnimation.DESCENSO -> {
+                                        scaleX = albumScale
+                                        scaleY = albumScale
+                                        translationX = animatedOffsetX
+                                        translationY = absX * 0.14f
+                                        rotationZ = (animatedOffsetX / 35f).coerceIn(-6f, 6f)
+                                    }
+                                }
                             }
                             .shadow(
                                 elevation = 24.dp,
-                                shape = RoundedCornerShape(26.dp),
+                                shape = coverShape,
                                 ambientColor = primary,
                                 spotColor = primary
                             )
@@ -569,7 +673,7 @@ fun NowPlayingScreen(
                                     }
                                 )
                             },
-                        shape = RoundedCornerShape(26.dp),
+                        shape = coverShape,
                         border = BorderStroke(1.dp, HairlineBorder)
                     ) {
                         AsyncImage(
@@ -1948,11 +2052,30 @@ fun NowPlayingScreen(
                     modifier = Modifier.padding(bottom = 10.dp)
                 )
 
-                // Quick 2D, PCM Wave & Off options
+                // Quick 2D, Spectrum Ring, PCM Wave & Off options
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.padding(bottom = 8.dp)
                 ) {
+                    item {
+                        val ringActive = visualMode is ActiveVisualMode.SpectrumRing
+                        FilterChip(
+                            selected = ringActive,
+                            onClick = {
+                                if (!isPro) {
+                                    showVisualSheet = false
+                                    onRequirePro()
+                                } else {
+                                    visualMode = ActiveVisualMode.SpectrumRing(VisualPrefs.getRingStyle(context))
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                            },
+                            leadingIcon = if (!isPro) {
+                                { Icon(Icons.Rounded.Lock, contentDescription = "Pro", modifier = Modifier.size(13.dp)) }
+                            } else null,
+                            label = { Text("Anillo de espectro", fontSize = 11.sp) }
+                        )
+                    }
                     item {
                         FilterChip(
                             selected = showPcmWave,
@@ -1984,6 +2107,26 @@ fun NowPlayingScreen(
                             onClick = { visualMode = ActiveVisualMode.Off; showVisualSheet = false },
                             label = { Text("Apagado", fontSize = 11.sp) }
                         )
+                    }
+                }
+
+                val currentRing = visualMode as? ActiveVisualMode.SpectrumRing
+                if (currentRing != null) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(bottom = 10.dp)
+                    ) {
+                        EstiloAnillo.entries.forEach { estilo ->
+                            FilterChip(
+                                selected = currentRing.estilo == estilo,
+                                onClick = {
+                                    VisualPrefs.setRingStyle(context, estilo)
+                                    visualMode = ActiveVisualMode.SpectrumRing(estilo)
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                },
+                                label = { Text("Estilo anillo: ${estilo.etiqueta}", fontSize = 11.sp) }
+                            )
+                        }
                     }
                 }
 

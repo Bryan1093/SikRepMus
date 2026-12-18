@@ -21,6 +21,21 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
+enum class CoverSwipeAnimation(val id: String, val label: String) {
+    DESLIZAR("slide", "Deslizar"),
+    SOBRE_DESLIZAR("overslide", "Sobre-deslizar"),
+    CASCADA("cascade", "Cascada"),
+    CUBO("cube", "Cubo 3D"),
+    ROTAR("rotate", "Rotar"),
+    DESCENSO("drop", "Descenso")
+}
+
+enum class AppFontSize(val id: String, val label: String, val scale: Float) {
+    SMALL("small", "Pequeño", 0.90f),
+    MEDIUM("medium", "Mediano", 1.0f),
+    LARGE("large", "Grande", 1.14f)
+}
+
 class MusicRepository(
     private val context: Context,
     private val songDao: SongDao,
@@ -103,6 +118,30 @@ class MusicRepository(
 
     fun setOpenPlayerOnSelect(enabled: Boolean) {
         settingsPrefs.edit().putBoolean("open_player_on_select", enabled).apply()
+    }
+
+    fun getCoverSwipeAnimation(): CoverSwipeAnimation {
+        val id = settingsPrefs.getString("cover_swipe_anim", CoverSwipeAnimation.DESCENSO.id)
+        return CoverSwipeAnimation.entries.find { it.id == id } ?: CoverSwipeAnimation.DESCENSO
+    }
+
+    fun setCoverSwipeAnimation(anim: CoverSwipeAnimation) {
+        settingsPrefs.edit().putString("cover_swipe_anim", anim.id).apply()
+    }
+
+    fun getBassHapticsEnabled(): Boolean = settingsPrefs.getBoolean("bass_haptics_enabled", false)
+
+    fun setBassHapticsEnabled(enabled: Boolean) {
+        settingsPrefs.edit().putBoolean("bass_haptics_enabled", enabled).apply()
+    }
+
+    fun getAppFontSize(): AppFontSize {
+        val id = settingsPrefs.getString("app_font_size", AppFontSize.MEDIUM.id)
+        return AppFontSize.entries.find { it.id == id } ?: AppFontSize.MEDIUM
+    }
+
+    fun setAppFontSize(size: AppFontSize) {
+        settingsPrefs.edit().putString("app_font_size", size.id).apply()
     }
 
     suspend fun updateSongMetadata(
