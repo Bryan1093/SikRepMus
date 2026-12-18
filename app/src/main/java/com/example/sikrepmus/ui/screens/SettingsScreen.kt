@@ -59,6 +59,8 @@ fun SettingsScreen(
     val folders by viewModel.folders.collectAsState()
     val songs by viewModel.songs.collectAsState()
     val minDurationSec by viewModel.minDurationSec.collectAsState()
+    val hideLongTracks by viewModel.hideLongTracks.collectAsState()
+    val excludedFolders by viewModel.excludedFolders.collectAsState()
     val activeTheme by AppThemeManager.theme.collectAsState()
     val isPro by ProManager.isPro.collectAsState()
 
@@ -466,6 +468,36 @@ fun SettingsScreen(
                             )
                         }
                     }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Surface(
+                        color = SurfaceLevel1,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, HairlineBorder),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Ocultar pistas largas (> 15 min)",
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = "Evita que podcasts, grabaciones o mixes largos aparezcan en tu música.",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 11.sp
+                                )
+                            }
+                            Switch(
+                                checked = hideLongTracks,
+                                onCheckedChange = { viewModel.setHideLongTracks(it) }
+                            )
+                        }
+                    }
                 }
 
                 // 5. Carpetas escaneadas (Acordeón desplegable cerrado por defecto)
@@ -559,6 +591,59 @@ fun SettingsScreen(
                                                         style = MonoTabularStyle.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold),
                                                         color = MaterialTheme.colorScheme.primary
                                                     )
+                                                    IconButton(
+                                                        onClick = {
+                                                            viewModel.excludeFolder(fullPath)
+                                                            Toast.makeText(context, "Carpeta ocultada", Toast.LENGTH_SHORT).show()
+                                                        },
+                                                        modifier = Modifier.size(30.dp)
+                                                    ) {
+                                                        Icon(
+                                                            Icons.Default.Delete,
+                                                            contentDescription = "Ocultar carpeta",
+                                                            tint = MaterialTheme.colorScheme.error,
+                                                            modifier = Modifier.size(16.dp)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if (excludedFolders.isNotEmpty()) {
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                        Text(
+                                            text = "Carpetas ocultas (${excludedFolders.size})",
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        excludedFolders.sorted().forEach { hiddenPath ->
+                                            val hiddenName = File(hiddenPath).name.ifBlank { hiddenPath }
+                                            Surface(
+                                                color = SurfaceLevel2,
+                                                shape = RoundedCornerShape(10.dp),
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Text(
+                                                        text = hiddenName,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        fontSize = 12.sp,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f)
+                                                    )
+                                                    TextButton(
+                                                        onClick = {
+                                                            viewModel.restoreExcludedFolder(hiddenPath)
+                                                            Toast.makeText(context, "Carpeta restaurada", Toast.LENGTH_SHORT).show()
+                                                        }
+                                                    ) {
+                                                        Text("Restaurar", fontSize = 12.sp)
+                                                    }
                                                 }
                                             }
                                         }

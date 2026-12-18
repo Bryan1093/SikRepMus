@@ -86,7 +86,9 @@ fun LibraryScreen(
     onDeletePlaylist: (Long) -> Unit = {},
     initialSubScreen: String = "Main",
     initialFilterType: String? = null,
-    initialFilterValue: String? = null
+    initialFilterValue: String? = null,
+    initialTab: Int = 0,
+    onTabChanged: (Int) -> Unit = {}
 ) {
     var currentSubScreen by remember(initialSubScreen) { mutableStateOf(initialSubScreen) }
     var filterType by remember(initialFilterType) { mutableStateOf(initialFilterType) }
@@ -107,7 +109,13 @@ fun LibraryScreen(
         }
     }
 
-    val pagerState = rememberPagerState(pageCount = { libraryTabs.size })
+    val pagerState = rememberPagerState(
+        initialPage = initialTab.coerceIn(0, libraryTabs.lastIndex),
+        pageCount = { libraryTabs.size }
+    )
+    LaunchedEffect(pagerState.currentPage) {
+        onTabChanged(pagerState.currentPage)
+    }
     val scope = rememberCoroutineScope()
 
     if (showNewPlaylistDialog) {

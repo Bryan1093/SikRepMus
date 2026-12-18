@@ -413,7 +413,9 @@ class MainActivity : ComponentActivity() {
                                     onDeletePlaylist = { viewModel.deletePlaylist(it) },
                                     initialSubScreen = libSubScreen,
                                     initialFilterType = libFilterType,
-                                    initialFilterValue = libFilterValue
+                                    initialFilterValue = libFilterValue,
+                                    initialTab = viewModel.getLastLibraryTab(),
+                                    onTabChanged = { viewModel.setLastLibraryTab(it) }
                                 )
                                 1 -> EqualizerScreen(onRequirePro = { showProUpgrade = true })
                                 2 -> SearchScreen(
@@ -494,6 +496,10 @@ class MainActivity : ComponentActivity() {
                                 onStartSleepTimer = { viewModel.startSleepTimer(it) },
                                 onCancelSleepTimer = { viewModel.cancelSleepTimer() },
                                 onAddToPlaylist = { playlistPickerSong = activeSong },
+                                onOpenEqualizer = {
+                                    isNowPlayingVisible = false
+                                    selectedTab = 1
+                                },
                                 onOptionClick = { option ->
                                     when (option) {
                                         "Artist" -> {

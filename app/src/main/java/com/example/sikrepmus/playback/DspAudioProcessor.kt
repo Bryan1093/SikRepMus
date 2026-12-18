@@ -146,6 +146,8 @@ class DspAudioProcessor : BaseAudioProcessor() {
     private var lastState: EqualizerState? = null
     private var activeStageCount = 0
     private var preampGain = 1.0
+    private var autoHeadroom = 1.0
+    private var limiterGain = 1.0
 
     private val b0 = DoubleArray(MAX_STAGES)
     private val b1 = DoubleArray(MAX_STAGES)
@@ -194,7 +196,7 @@ class DspAudioProcessor : BaseAudioProcessor() {
         val gainL = if (state.balance > 0f) (1f - state.balance).toDouble() else 1.0
         val gainR = if (state.balance < 0f) (1f + state.balance).toDouble() else 1.0
         val stages = if (state.enabled) activeStageCount else 0
-        val pre = if (state.enabled) preampGain else 1.0
+        val pre = if (state.enabled) preampGain * autoHeadroom else 1.0
 
         val frameBytes = channelCount * 2
         while (src.remaining() >= frameBytes) {
@@ -206,7 +208,8 @@ class DspAudioProcessor : BaseAudioProcessor() {
                     z2L[i] = b2[i] * s - a2[i] * y
                     s = y
                 }
-                val clipped = softClip(s)
+                val limited = applyPeakLimiter(abs(s))
+                val clipped = softClip(s * limited)
                 out.putShort((clipped * 32767.0).toInt().coerceIn(-32768, 32767).toShort())
             } else {
                 var l = (src.short / 32768.0) * pre
@@ -230,8 +233,12 @@ class DspAudioProcessor : BaseAudioProcessor() {
                     r = m
                 }
 
-                l = softClip(l * gainL)
-                r = softClip(r * gainR)
+                val lBal = l * gainL
+                val rBal = r * gainR
+                val peak = maxOf(abs(lBal), abs(rBal))
+                val lim = applyPeakLimiter(peak)
+                l = softClip(lBal * lim)
+                r = softClip(rBal * lim)
 
                 out.putShort((l * 32767.0).toInt().coerceIn(-32768, 32767).toShort())
                 out.putShort((r * 32767.0).toInt().coerceIn(-32768, 32767).toShort())
@@ -249,13 +256,22 @@ class DspAudioProcessor : BaseAudioProcessor() {
         lastState = null
     }
 
+    private fun applyPeakLimiter(peak: Double): Double {
+        val threshold = 0.88
+        val targetGain = if (peak > threshold) (threshold / peak) else 1.0
+        val coeff = if (targetGain < limiterGain) 0.025 else 0.00045
+        limiterGain += (targetGain - limiterGain) * coeff
+        return limiterGain.coerceIn(0.15, 1.0)
+    }
+
     private fun softClip(x: Double): Double {
-        if (abs(x) <= 0.85) return x
+        if (abs(x) <= 0.90) return x
         val sign = if (x >= 0.0) 1.0 else -1.0
-        return sign * (0.85 + 0.15 * tanh((abs(x) - 0.85) / 0.15))
+        return sign * (0.90 + 0.09 * tanh((abs(x) - 0.90) / 0.09))
     }
 
     private fun resetDelayLines() {
+        limiterGain = 1.0
         z1L.fill(0.0)
         z2L.fill(0.0)
         z1R.fill(0.0)
@@ -264,6 +280,7 @@ class DspAudioProcessor : BaseAudioProcessor() {
 
     private fun rebuildCoeffs(state: EqualizerState) {
         preampGain = 10.0.pow(state.preampDb / 20.0)
+        var maxPositiveBoost = 0.0
         var count = 0
         val sr = sampleRate.toDouble()
 
@@ -273,6 +290,7 @@ class DspAudioProcessor : BaseAudioProcessor() {
                 for (idx in AudioEffectsHolder.bandFrequenciesHz.indices) {
                     val extra = if (idx < bassOffsets.size) bassOffsets[idx] * state.bassBoostPercent else 0f
                     val gain = (state.bandsDb[idx] + extra).coerceIn(-12f, 12f)
+                    if (gain > maxPositiveBoost) maxPositiveBoost = gain.toDouble()
                     if (abs(gain) > 0.05f && count < MAX_STAGES) {
                         val c = computeBiquad(
                             BiquadFilterType.PEAKING,
@@ -287,6 +305,9 @@ class DspAudioProcessor : BaseAudioProcessor() {
             }
             EqMode.PARAMETRIC -> {
                 for (band in state.parametricBands) {
+                    if (band.enabled && band.gainDb > maxPositiveBoost) {
+                        maxPositiveBoost = band.gainDb.toDouble()
+                    }
                     if (band.enabled && abs(band.gainDb) > 0.05f && count < MAX_STAGES) {
                         val c = computeBiquad(
                             band.type,
@@ -300,6 +321,7 @@ class DspAudioProcessor : BaseAudioProcessor() {
                 }
             }
             EqMode.TONE_HIFI -> {
+                maxPositiveBoost = maxOf(state.toneBassDb.toDouble(), state.toneTrebleDb.toDouble(), 0.0)
                 if (abs(state.toneBassDb) > 0.05f) {
                     setStage(
                         count++,
@@ -314,6 +336,7 @@ class DspAudioProcessor : BaseAudioProcessor() {
                 }
             }
         }
+        autoHeadroom = 10.0.pow(-(maxPositiveBoost * 0.40) / 20.0)
         activeStageCount = count
     }
 

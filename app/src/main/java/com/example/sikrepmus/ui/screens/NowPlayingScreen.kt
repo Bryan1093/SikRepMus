@@ -153,6 +153,7 @@ fun NowPlayingScreen(
     onStartSleepTimer: (Int) -> Unit = {},
     onCancelSleepTimer: () -> Unit = {},
     onAddToPlaylist: () -> Unit = {},
+    onOpenEqualizer: () -> Unit = {},
     onOptionClick: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -268,11 +269,18 @@ fun NowPlayingScreen(
             .fillMaxSize()
             .background(ObsidianBg)
             .clickable(
-                enabled = isImmersiveVisuals,
+                enabled = isImmersiveVisuals || gpuPreset != null,
                 indication = null,
                 interactionSource = remember { MutableInteractionSource() }
             ) {
-                isImmersiveVisuals = false
+                if (isImmersiveVisuals) {
+                    isImmersiveVisuals = false
+                } else if (!isPro) {
+                    onRequirePro()
+                } else {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    isImmersiveVisuals = true
+                }
             }
     ) {
         // Background Layer: OpenGL ES GPU Shaders OR Dynamic Artwork Ambient Gradient
@@ -343,19 +351,23 @@ fun NowPlayingScreen(
                     .pointerInput(Unit) {
                         detectVerticalDragGestures(
                             onDragEnd = {
-                                if (verticalDragOffset > 160f) {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    verticalDragOffset = 0f
-                                    onClose()
-                                } else {
-                                    verticalDragOffset = 0f
+                                when {
+                                    verticalDragOffset > 160f -> {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onClose()
+                                    }
+                                    verticalDragOffset < -130f -> {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        showQueueSheet = true
+                                    }
                                 }
+                                verticalDragOffset = 0f
                             },
                             onDragCancel = {
                                 verticalDragOffset = 0f
                             },
                             onVerticalDrag = { _, dragAmount ->
-                                verticalDragOffset = (verticalDragOffset + dragAmount).coerceAtLeast(0f)
+                                verticalDragOffset = (verticalDragOffset + dragAmount).coerceIn(-240f, 360f)
                             }
                         )
                     }
@@ -451,31 +463,15 @@ fun NowPlayingScreen(
                         }
                     }
 
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (gpuPreset != null) {
-                            IconButton(
-                                onClick = {
-                                    if (!isPro) {
-                                        onRequirePro()
-                                    } else {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        isImmersiveVisuals = true
-                                    }
-                                }
-                            ) {
-                                Icon(
-                                    Icons.Rounded.Fullscreen,
-                                    contentDescription = "Visuales en pantalla completa",
-                                    tint = primary
-                                )
-                            }
+                    Box {
+                        IconButton(onClick = { showMenu = true }) {
+                            Icon(
+                                Icons.Rounded.MoreVert,
+                                contentDescription = "Más opciones",
+                                tint = MaterialTheme.colorScheme.onBackground
+                            )
                         }
-
-                        Box {
-                            IconButton(onClick = { showMenu = true }) {
-                                Icon(Icons.Rounded.MoreVert, contentDescription = null)
-                            }
-                            DropdownMenu(
+                        DropdownMenu(
                                 expanded = showMenu,
                                 onDismissRequest = { showMenu = false },
                                 modifier = Modifier.background(MaterialTheme.colorScheme.surface)
@@ -507,7 +503,6 @@ fun NowPlayingScreen(
                                     onClick = { showMenu = false; onOptionClick("Delete") }
                                 )
                             }
-                        }
                     }
                 }
 
@@ -821,53 +816,80 @@ fun NowPlayingScreen(
 
                 Spacer(modifier = Modifier.height(8.dp))
 
-                // Utility Action Row: Queue | Sleep Timer | Lyrics
+                // Utility Action Row: Equalizer | Queue | Sleep Timer | Lyrics
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    TextButton(onClick = { showQueueSheet = true }) {
+                    TextButton(
+                        onClick = onOpenEqualizer,
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                    ) {
                         Icon(
-                            Icons.Rounded.QueueMusic,
-                            contentDescription = null,
+                            Icons.Rounded.Equalizer,
+                            contentDescription = "Ecualizador",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(18.dp)
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "Cola (${queue.size})",
-                            style = MonoTabularStyle.copy(fontSize = 12.sp),
+                            text = "Ecu",
+                            style = MonoTabularStyle.copy(fontSize = 11.sp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
 
-                    TextButton(onClick = { showSleepTimerDialog = true }) {
+                    TextButton(
+                        onClick = { showQueueSheet = true },
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                    ) {
+                        Icon(
+                            Icons.Rounded.QueueMusic,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "Cola (${queue.size})",
+                            style = MonoTabularStyle.copy(fontSize = 11.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    TextButton(
+                        onClick = { showSleepTimerDialog = true },
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                    ) {
                         Icon(
                             Icons.Rounded.Bedtime,
                             contentDescription = null,
                             tint = if (sleepTimerRemainingMs != null) primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(18.dp)
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = sleepTimerRemainingMs?.let { formatTime(it) } ?: "Temporizador",
-                            style = MonoTabularStyle.copy(fontSize = 12.sp),
+                            text = sleepTimerRemainingMs?.let { formatTime(it) } ?: "Timer",
+                            style = MonoTabularStyle.copy(fontSize = 11.sp),
                             color = if (sleepTimerRemainingMs != null) primary else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
 
-                    TextButton(onClick = { showLyricsSheet = true }) {
+                    TextButton(
+                        onClick = { showLyricsSheet = true },
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                    ) {
                         Icon(
                             Icons.Rounded.Lyrics,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(18.dp)
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
                         Text(
                             text = "Letra",
-                            style = MonoTabularStyle.copy(fontSize = 12.sp),
+                            style = MonoTabularStyle.copy(fontSize = 11.sp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -1019,6 +1041,11 @@ fun NowPlayingScreen(
     }
 
     if (showQueueSheet) {
+        val currentIdx = remember(queue, song.id) {
+            queue.indexOfFirst { it.id == song.id }.coerceAtLeast(0)
+        }
+        val queueListState = rememberLazyListState(initialFirstVisibleItemIndex = currentIdx)
+
         ModalBottomSheet(
             onDismissRequest = { showQueueSheet = false },
             containerColor = MaterialTheme.colorScheme.surface
@@ -1032,8 +1059,37 @@ fun NowPlayingScreen(
                 Text(
                     text = "Cola de reproducción (${queue.size})",
                     style = MaterialTheme.typography.titleLarge,
-                    modifier = Modifier.padding(bottom = 12.dp)
+                    modifier = Modifier.padding(bottom = 8.dp)
                 )
+                if (isShuffleEnabled && queue.size > 1) {
+                    Surface(
+                        color = primary.copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, primary.copy(alpha = 0.4f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Rounded.Shuffle,
+                                contentDescription = null,
+                                tint = primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Modo aleatorio activo · Reproduciendo en orden aleatorio",
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+                }
                 if (queue.isEmpty()) {
                     Text(
                         text = "La cola está vacía.",
@@ -1042,6 +1098,7 @@ fun NowPlayingScreen(
                     )
                 } else {
                     LazyColumn(
+                        state = queueListState,
                         modifier = Modifier.heightIn(max = 420.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {

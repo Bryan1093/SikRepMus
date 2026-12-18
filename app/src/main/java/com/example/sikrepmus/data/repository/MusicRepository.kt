@@ -40,6 +40,54 @@ class MusicRepository(
         refreshSongs()
     }
 
+    fun getHideLongTracks(): Boolean = settingsPrefs.getBoolean("hide_long_tracks", false)
+
+    suspend fun setHideLongTracks(enabled: Boolean) {
+        settingsPrefs.edit().putBoolean("hide_long_tracks", enabled).apply()
+        refreshSongs()
+    }
+
+    fun getExcludedFolders(): Set<String> =
+        settingsPrefs.getStringSet("excluded_folders", emptySet())?.toSet() ?: emptySet()
+
+    suspend fun excludeFolder(folderPath: String) {
+        val next = getExcludedFolders().toMutableSet()
+        next.add(folderPath)
+        settingsPrefs.edit().putStringSet("excluded_folders", next).apply()
+        refreshSongs()
+    }
+
+    suspend fun restoreExcludedFolder(folderPath: String) {
+        val next = getExcludedFolders().toMutableSet()
+        next.remove(folderPath)
+        settingsPrefs.edit().putStringSet("excluded_folders", next).apply()
+        refreshSongs()
+    }
+
+    fun saveLastPlayback(songId: Long, positionMs: Long, queueIds: List<Long>) {
+        settingsPrefs.edit()
+            .putLong("last_song_id", songId)
+            .putLong("last_position_ms", positionMs.coerceAtLeast(0L))
+            .putString("last_queue_ids", queueIds.take(500).joinToString(","))
+            .apply()
+    }
+
+    fun getLastSongId(): Long = settingsPrefs.getLong("last_song_id", -1L)
+
+    fun getLastPositionMs(): Long = settingsPrefs.getLong("last_position_ms", 0L)
+
+    fun getLastQueueIds(): List<Long> =
+        settingsPrefs.getString("last_queue_ids", "")
+            .orEmpty()
+            .split(',')
+            .mapNotNull { it.trim().toLongOrNull() }
+
+    fun getLastLibraryTab(): Int = settingsPrefs.getInt("last_library_tab", 0)
+
+    fun setLastLibraryTab(tabIndex: Int) {
+        settingsPrefs.edit().putInt("last_library_tab", tabIndex).apply()
+    }
+
     fun getPlaylistsFlow(): Flow<List<PlaylistEntity>> {
         return playlistDao?.getAllPlaylists() ?: flowOf(emptyList())
     }
@@ -143,6 +191,9 @@ class MusicRepository(
 
             while (cursor.moveToNext()) {
                 val path = cursor.getString(dataColumn) ?: ""
+                val parentDir = java.io.File(path).parent ?: ""
+                val excluded = getExcludedFolders()
+                if (excluded.contains(parentDir)) continue
 
                 if (selectedFolders.isNotEmpty()) {
                     val isInsideSelectedFolder = selectedFolders.any { folder ->
@@ -157,7 +208,8 @@ class MusicRepository(
                 val album = cursor.getString(albumColumn) ?: "Álbum Desconocido"
                 val duration = cursor.getLong(durationColumn)
                 val minDurationMs = getMinDurationSec() * 1000L
-                if (minDurationMs > 0L && duration < minDurationMs) continue
+                if (minDurationMs > 0L && (duration <= 0L || duration < minDurationMs)) continue
+                if (getHideLongTracks() && duration > 15L * 60L * 1000L) continue
                 val albumId = cursor.getLong(albumIdColumn)
                 val dateAdded = cursor.getLong(dateAddedColumn)
                 val trackNumber = if (trackColumn >= 0) cursor.getInt(trackColumn) else 0

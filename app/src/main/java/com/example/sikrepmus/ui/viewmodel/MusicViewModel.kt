@@ -59,6 +59,14 @@ class MusicViewModel(
     private val _minDurationSec = MutableStateFlow(repository.getMinDurationSec())
     val minDurationSec: StateFlow<Int> = _minDurationSec.asStateFlow()
 
+    private val _hideLongTracks = MutableStateFlow(repository.getHideLongTracks())
+    val hideLongTracks: StateFlow<Boolean> = _hideLongTracks.asStateFlow()
+
+    private val _excludedFolders = MutableStateFlow(repository.getExcludedFolders())
+    val excludedFolders: StateFlow<Set<String>> = _excludedFolders.asStateFlow()
+
+    private var hasRestoredPlayback = false
+
     private val _queue = MutableStateFlow<List<Song>>(emptyList())
     val queue: StateFlow<List<Song>> = _queue.asStateFlow()
 
@@ -142,7 +150,11 @@ class MusicViewModel(
             mediaController?.addListener(object : Player.Listener {
                 override fun onIsPlayingChanged(isPlayingNow: Boolean) {
                     isPlaying.value = isPlayingNow
-                    if (isPlayingNow) startProgressTracker()
+                    if (isPlayingNow) {
+                        startProgressTracker()
+                    } else {
+                        persistCurrentPlayback()
+                    }
                 }
                 
                 override fun onPlaybackStateChanged(playbackState: Int) {
@@ -160,6 +172,7 @@ class MusicViewModel(
                     }
                     currentPosition.longValue = mediaController?.currentPosition?.coerceAtLeast(0L) ?: 0L
                     updateDuration()
+                    persistCurrentPlayback()
                 }
                 
                 override fun onPositionDiscontinuity(
@@ -182,7 +195,60 @@ class MusicViewModel(
             // Sync initial state
             isShuffleModeEnabled.value = mediaController?.shuffleModeEnabled ?: false
             repeatMode.intValue = mediaController?.repeatMode ?: Player.REPEAT_MODE_OFF
+            tryRestorePlayback()
         }, MoreExecutors.directExecutor())
+
+        viewModelScope.launch {
+            songs.collect { list ->
+                if (list.isNotEmpty()) {
+                    tryRestorePlayback()
+                }
+            }
+        }
+    }
+
+    private fun tryRestorePlayback() {
+        if (hasRestoredPlayback) return
+        val controller = mediaController ?: return
+        val allSongs = songs.value
+        if (allSongs.isEmpty()) return
+        hasRestoredPlayback = true
+
+        if (controller.mediaItemCount > 0) {
+            syncQueueFromController()
+            val curId = controller.currentMediaItem?.mediaId?.toLongOrNull()
+            allSongs.find { it.id == curId }?.let {
+                currentSong.value = it
+                currentPosition.longValue = controller.currentPosition.coerceAtLeast(0L)
+                updateDuration()
+            }
+            return
+        }
+
+        val lastSongId = repository.getLastSongId()
+        if (lastSongId < 0L) return
+        val songsById = allSongs.associateBy { it.id }
+        val targetSong = songsById[lastSongId] ?: return
+        val lastPos = repository.getLastPositionMs().coerceIn(0L, targetSong.duration.coerceAtLeast(0L))
+        val restoredQueue = repository.getLastQueueIds().mapNotNull { songsById[it] }
+            .let { if (it.contains(targetSong)) it else listOf(targetSong) }
+
+        val idx = restoredQueue.indexOf(targetSong).coerceAtLeast(0)
+        controller.setMediaItems(restoredQueue.map { it.toMediaItem() })
+        controller.seekTo(idx, lastPos)
+        controller.prepare()
+
+        currentSong.value = targetSong
+        currentPosition.longValue = lastPos
+        totalDuration.longValue = targetSong.duration
+        _queue.value = restoredQueue
+    }
+
+    private fun persistCurrentPlayback() {
+        val song = currentSong.value ?: return
+        val pos = mediaController?.currentPosition?.coerceAtLeast(0L) ?: currentPosition.longValue
+        val qIds = _queue.value.map { it.id }
+        repository.saveLastPlayback(song.id, pos, qIds)
     }
 
     private fun updateDuration() {
@@ -198,8 +264,14 @@ class MusicViewModel(
 
     private fun startProgressTracker() {
         viewModelScope.launch {
+            var tick = 0
             while (isPlaying.value) {
                 currentPosition.longValue = mediaController?.currentPosition?.coerceAtLeast(0L) ?: 0L
+                tick++
+                if (tick >= 20) {
+                    tick = 0
+                    persistCurrentPlayback()
+                }
                 delay(100)
             }
         }
@@ -244,6 +316,33 @@ class MusicViewModel(
         viewModelScope.launch {
             repository.setMinDurationSec(seconds)
         }
+    }
+
+    fun setHideLongTracks(enabled: Boolean) {
+        _hideLongTracks.value = enabled
+        viewModelScope.launch {
+            repository.setHideLongTracks(enabled)
+        }
+    }
+
+    fun excludeFolder(folderPath: String) {
+        viewModelScope.launch {
+            repository.excludeFolder(folderPath)
+            _excludedFolders.value = repository.getExcludedFolders()
+        }
+    }
+
+    fun restoreExcludedFolder(folderPath: String) {
+        viewModelScope.launch {
+            repository.restoreExcludedFolder(folderPath)
+            _excludedFolders.value = repository.getExcludedFolders()
+        }
+    }
+
+    fun getLastLibraryTab(): Int = repository.getLastLibraryTab()
+
+    fun setLastLibraryTab(tabIndex: Int) {
+        repository.setLastLibraryTab(tabIndex)
     }
 
     fun createPlaylist(name: String, initialSongId: Long? = null) {
@@ -418,6 +517,7 @@ class MusicViewModel(
         val safePos = position.coerceAtLeast(0L)
         currentPosition.longValue = safePos
         mediaController?.seekTo(safePos)
+        persistCurrentPlayback()
     }
 
     fun playNext() {
