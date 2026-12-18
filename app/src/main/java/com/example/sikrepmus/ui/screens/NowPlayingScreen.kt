@@ -1890,7 +1890,7 @@ fun NowPlayingScreen(
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Button(
                         onClick = {
@@ -1905,6 +1905,18 @@ fun NowPlayingScreen(
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Galería", fontWeight = FontWeight.Bold)
                     }
+                    OutlinedButton(
+                        onClick = {
+                            val q = Uri.encode("${searchQuery.ifBlank { song.title }} album cover")
+                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?tbm=isch&q=$q"))
+                            runCatching { context.startActivity(intent) }
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Rounded.Public, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Navegador", maxLines = 1)
+                    }
                     if (hasCustom) {
                         OutlinedButton(
                             onClick = {
@@ -1912,9 +1924,9 @@ fun NowPlayingScreen(
                                 Toast.makeText(context, "Portada original restablecida", Toast.LENGTH_SHORT).show()
                                 showCoverSheet = false
                             },
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(0.9f)
                         ) {
-                            Text("Restablecer")
+                            Text("Original", maxLines = 1)
                         }
                     }
                 }
@@ -1936,7 +1948,11 @@ fun NowPlayingScreen(
                             coverScope.launch {
                                 isSearching = true
                                 hasSearched = true
-                                candidates = CoverArtManager.searchOnlineCovers(searchQuery)
+                                candidates = CoverArtManager.searchOnlineCovers(
+                                    query = searchQuery,
+                                    title = song.title,
+                                    artist = song.artist
+                                )
                                 isSearching = false
                             }
                         },

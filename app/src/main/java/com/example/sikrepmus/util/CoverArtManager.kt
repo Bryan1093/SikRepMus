@@ -18,6 +18,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.example.sikrepmus.data.model.Song
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -51,6 +52,7 @@ object CoverArtManager {
     val coverVersion: StateFlow<Int> = _coverVersion.asStateFlow()
 
     private val noEmbeddedCache = Collections.synchronizedSet(HashSet<Long>())
+    private var lastMbRequestMs = 0L
 
     private val httpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -85,6 +87,7 @@ object CoverArtManager {
         if (embedded.exists() && embedded.isFile && embedded.length() > 0L) {
             return embedded
         }
+        findFolderCoverFile(song.path)?.let { return it }
         return song.albumArtUri
     }
 
@@ -92,7 +95,41 @@ object CoverArtManager {
         hasCustomCover(context, song.id) -> "Portada personalizada"
         embeddedCoverCacheFile(context, song.id).let { it.exists() && it.length() > 0L } ->
             "Portada incrustada en el archivo"
-        else -> "Portada del sistema (MediaStore)"
+        else -> {
+            val folderFile = findFolderCoverFile(song.path)
+            if (folderFile != null) "Imagen en carpeta (${folderFile.name})"
+            else "Portada del sistema (MediaStore)"
+        }
+    }
+
+    fun findFolderCoverFile(songPath: String): File? {
+        if (songPath.isBlank()) return null
+        val audioFile = File(songPath)
+        val parent = audioFile.parentFile ?: return null
+        if (!parent.exists() || !parent.isDirectory) return null
+        val files = runCatching { parent.listFiles() }.getOrNull() ?: return null
+        val priorityNames = listOf(
+            "cover.jpg", "cover.jpeg", "cover.png",
+            "folder.jpg", "folder.jpeg", "folder.png",
+            "front.jpg", "front.jpeg", "front.png",
+            "album.jpg", "album.jpeg", "album.png",
+            "albumart.jpg", "albumartlarge.jpg"
+        )
+        for (name in priorityNames) {
+            val match = files.firstOrNull { it.isFile && it.length() > 0L && it.name.equals(name, ignoreCase = true) }
+            if (match != null) return match
+        }
+        val baseName = audioFile.nameWithoutExtension
+        return files.firstOrNull { f ->
+            f.isFile && f.length() > 0L && (
+                f.extension.equals("jpg", ignoreCase = true) ||
+                    f.extension.equals("jpeg", ignoreCase = true) ||
+                    f.extension.equals("png", ignoreCase = true)
+                ) && (
+                f.name.startsWith("AlbumArt", ignoreCase = true) ||
+                    f.nameWithoutExtension.equals(baseName, ignoreCase = true)
+                )
+        }
     }
 
     suspend fun ensureEmbeddedCoverExtracted(context: Context, song: Song): File? =
@@ -103,20 +140,20 @@ object CoverArtManager {
             val cached = embeddedCoverCacheFile(context, song.id)
             if (cached.exists() && cached.isFile && cached.length() > 0L) return@withContext cached
 
-            if (noEmbeddedCache.contains(song.id)) return@withContext null
-
-            val pictureBytes = extractEmbeddedPictureBytes(context, song)
-            if (pictureBytes != null && pictureBytes.isNotEmpty()) {
-                val ok = runCatching {
-                    FileOutputStream(cached).use { it.write(pictureBytes) }
-                    true
-                }.getOrDefault(false)
-                if (ok && cached.length() > 0L) {
-                    return@withContext cached
+            if (!noEmbeddedCache.contains(song.id)) {
+                val pictureBytes = extractEmbeddedPictureBytes(context, song)
+                if (pictureBytes != null && pictureBytes.isNotEmpty()) {
+                    val ok = runCatching {
+                        FileOutputStream(cached).use { it.write(pictureBytes) }
+                        true
+                    }.getOrDefault(false)
+                    if (ok && cached.length() > 0L) {
+                        return@withContext cached
+                    }
                 }
+                noEmbeddedCache.add(song.id)
             }
-            noEmbeddedCache.add(song.id)
-            null
+            findFolderCoverFile(song.path)
         }
 
     private fun extractEmbeddedPictureBytes(context: Context, song: Song): ByteArray? {
@@ -340,7 +377,11 @@ object CoverArtManager {
         _coverVersion.value++
     }
 
-    suspend fun searchOnlineCovers(query: String): List<OnlineCoverCandidate> =
+    suspend fun searchOnlineCovers(
+        query: String,
+        title: String = "",
+        artist: String = ""
+    ): List<OnlineCoverCandidate> =
         withContext(Dispatchers.IO) {
             val trimmed = query.trim()
             if (trimmed.isEmpty()) return@withContext emptyList()
@@ -356,7 +397,25 @@ object CoverArtManager {
                 }
             }
 
-            appendUnique(searchCoverArtArchive(trimmed, limit = 25))
+            val cleanT = cleanAggressive(title)
+            val cleanA = cleanAggressive(artist)
+            if (cleanT.isNotBlank() && cleanA.isNotBlank() &&
+                !cleanA.equals("<unknown>", ignoreCase = true) &&
+                !cleanA.equals("Artista Desconocido", ignoreCase = true)
+            ) {
+                appendUnique(searchRecordings("recording:\"$cleanT\" AND artist:\"$cleanA\"", limit = 15))
+            }
+
+            if (combined.size < 6) {
+                appendUnique(searchCoverArtArchive(trimmed, limit = 20))
+            }
+
+            if (combined.isEmpty()) {
+                val stripped = cleanAggressive(trimmed)
+                if (stripped.isNotBlank() && !stripped.equals(trimmed, ignoreCase = true)) {
+                    appendUnique(searchRecordings(stripped, limit = 15))
+                }
+            }
 
             combined.take(40)
         }
@@ -379,37 +438,87 @@ object CoverArtManager {
         .replace(Regex("""\[[^]]*]"""), "")
         .trim()
 
-    private fun searchCoverArtArchive(query: String, limit: Int): List<OnlineCoverCandidate> = runCatching {
-        val encoded = URLEncoder.encode(query, "UTF-8")
-        val url = "https://musicbrainz.org/ws/2/release/?query=$encoded&fmt=json&limit=$limit"
-        val body = executeGet(url) ?: return emptyList()
-        val releases = JSONObject(body).optJSONArray("releases") ?: return emptyList()
-        val list = mutableListOf<OnlineCoverCandidate>()
-        for (i in 0 until releases.length()) {
-            val rel = releases.optJSONObject(i) ?: continue
-            val mbid = rel.optString("id", "").trim()
-            if (mbid.isEmpty()) continue
-            val caa = rel.optJSONObject("cover-art-archive")
-            if (caa != null && !caa.optBoolean("front", false)) continue
-            val title = rel.optString("title", "")
-            val artistCredits = rel.optJSONArray("artist-credit")
-            val artist = artistCredits?.optJSONObject(0)?.optString("name", "") ?: ""
-            list.add(
-                OnlineCoverCandidate(
-                    title = title,
-                    artist = artist,
-                    previewUrl = "https://coverartarchive.org/release/$mbid/front-250",
-                    highResUrl = "https://coverartarchive.org/release/$mbid/front-500"
-                )
-            )
+    private fun cleanAggressive(raw: String): String = raw
+        .replace(Regex("""\([^)]*\)"""), "")
+        .replace(Regex("""\[[^]]*]"""), "")
+        .replace(Regex("""\b(?:feat\.?|ft\.?|featuring|remix|version|edit)\b.*""", RegexOption.IGNORE_CASE), "")
+        .trim()
+
+    private suspend fun throttleMusicBrainz() {
+        val now = System.currentTimeMillis()
+        val elapsed = now - lastMbRequestMs
+        if (elapsed in 0..1049L) {
+            delay(1050L - elapsed)
         }
-        list
-    }.getOrDefault(emptyList())
+        lastMbRequestMs = System.currentTimeMillis()
+    }
+
+    private suspend fun searchRecordings(queryStr: String, limit: Int): List<OnlineCoverCandidate> {
+        throttleMusicBrainz()
+        return runCatching {
+            val encoded = URLEncoder.encode(queryStr, "UTF-8")
+            val url = "https://musicbrainz.org/ws/2/recording/?query=$encoded&fmt=json&limit=$limit"
+            val body = executeGet(url) ?: return emptyList()
+            val recordings = JSONObject(body).optJSONArray("recordings") ?: return emptyList()
+            val list = mutableListOf<OnlineCoverCandidate>()
+            for (i in 0 until recordings.length()) {
+                val rec = recordings.optJSONObject(i) ?: continue
+                val artistCredits = rec.optJSONArray("artist-credit")
+                val recArtist = artistCredits?.optJSONObject(0)?.optString("name", "") ?: ""
+                val releases = rec.optJSONArray("releases") ?: continue
+                for (j in 0 until minOf(releases.length(), 3)) {
+                    val rel = releases.optJSONObject(j) ?: continue
+                    val mbid = rel.optString("id", "").trim()
+                    if (mbid.isEmpty()) continue
+                    val relTitle = rel.optString("title", "").ifBlank { rec.optString("title", "") }
+                    list.add(
+                        OnlineCoverCandidate(
+                            title = relTitle,
+                            artist = recArtist,
+                            previewUrl = "https://coverartarchive.org/release/$mbid/front-250",
+                            highResUrl = "https://coverartarchive.org/release/$mbid/front-500"
+                        )
+                    )
+                }
+            }
+            list
+        }.getOrDefault(emptyList())
+    }
+
+    private suspend fun searchCoverArtArchive(query: String, limit: Int): List<OnlineCoverCandidate> {
+        throttleMusicBrainz()
+        return runCatching {
+            val encoded = URLEncoder.encode(query, "UTF-8")
+            val url = "https://musicbrainz.org/ws/2/release/?query=$encoded&fmt=json&limit=$limit"
+            val body = executeGet(url) ?: return emptyList()
+            val releases = JSONObject(body).optJSONArray("releases") ?: return emptyList()
+            val list = mutableListOf<OnlineCoverCandidate>()
+            for (i in 0 until releases.length()) {
+                val rel = releases.optJSONObject(i) ?: continue
+                val mbid = rel.optString("id", "").trim()
+                if (mbid.isEmpty()) continue
+                val caa = rel.optJSONObject("cover-art-archive")
+                if (caa != null && !caa.optBoolean("front", false)) continue
+                val title = rel.optString("title", "")
+                val artistCredits = rel.optJSONArray("artist-credit")
+                val artist = artistCredits?.optJSONObject(0)?.optString("name", "") ?: ""
+                list.add(
+                    OnlineCoverCandidate(
+                        title = title,
+                        artist = artist,
+                        previewUrl = "https://coverartarchive.org/release/$mbid/front-250",
+                        highResUrl = "https://coverartarchive.org/release/$mbid/front-500"
+                    )
+                )
+            }
+            list
+        }.getOrDefault(emptyList())
+    }
 
     private fun executeGet(url: String): String? {
         val request = Request.Builder()
             .url(url)
-            .header("User-Agent", "SikRepMus/1.3.0 (https://github.com/Bryan1093/SikRepMus)")
+            .header("User-Agent", "SikRepMus/1.5.0 (https://github.com/Bryan1093/SikRepMus)")
             .header("Accept", "application/json")
             .get()
             .build()
