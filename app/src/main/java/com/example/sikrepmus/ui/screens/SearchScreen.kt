@@ -67,11 +67,14 @@ fun SearchScreen(
 
     val matchingArtists = remember(allSongs, query) {
         if (query.isBlank()) emptyList()
-        else allSongs.groupBy { it.artist }
-            .filter { (artist, _) -> artist.contains(query, ignoreCase = true) }
-            .map { (artist, list) ->
-                Triple(artist, list.first(), list.map { it.album }.distinct().size to list.size)
+        else allSongs.groupBy { it.artist.trim().lowercase() }
+            .map { (_, list) ->
+                val displayName = list.groupingBy { it.artist.trim() }
+                    .eachCount()
+                    .maxByOrNull { it.value }?.key ?: list.first().artist.trim()
+                Triple(displayName, list.first(), list.map { it.album.trim().lowercase() }.distinct().size to list.size)
             }
+            .filter { (artist, _, _) -> artist.contains(query, ignoreCase = true) }
             .sortedBy { it.first.lowercase() }
     }
 

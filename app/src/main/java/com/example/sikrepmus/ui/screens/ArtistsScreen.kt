@@ -62,7 +62,8 @@ fun ArtistsScreen(
     favoriteArtists: Set<String> = emptySet(),
     onToggleFavoriteArtist: (String) -> Unit = {},
     onPlaySelectedArtists: (List<Song>) -> Unit = {},
-    onShuffleSelectedArtists: (List<Song>) -> Unit = {}
+    onShuffleSelectedArtists: (List<Song>) -> Unit = {},
+    onSelectionModeChanged: (Boolean) -> Unit = {}
 ) {
     val haptics = LocalHapticFeedback.current
     val listState = rememberLazyListState()
@@ -73,16 +74,21 @@ fun ArtistsScreen(
     var selectedArtists by remember(songs) { mutableStateOf<List<String>>(emptyList()) }
     val inSelectionMode = selectedArtists.isNotEmpty()
     BackHandler(enabled = inSelectionMode) { selectedArtists = emptyList() }
+    LaunchedEffect(inSelectionMode) { onSelectionModeChanged(inSelectionMode) }
+    DisposableEffect(Unit) { onDispose { onSelectionModeChanged(false) } }
 
     fun toggleSelect(name: String) {
         selectedArtists = if (name in selectedArtists) selectedArtists - name else selectedArtists + name
     }
 
     val artists = remember(songs, query) {
-        songs.groupBy { it.artist }
-            .map { (artist, list) ->
-                val albumCount = list.map { it.album }.distinct().size
-                Triple(artist, list, albumCount)
+        songs.groupBy { it.artist.trim().lowercase() }
+            .map { (_, list) ->
+                val displayName = list.groupingBy { it.artist.trim() }
+                    .eachCount()
+                    .maxByOrNull { it.value }?.key ?: list.first().artist.trim()
+                val albumCount = list.map { it.album.trim().lowercase() }.distinct().size
+                Triple(displayName, list, albumCount)
             }
             .filter { (artist, _, _) ->
                 query.isBlank() || artist.contains(query, ignoreCase = true)
@@ -313,7 +319,7 @@ fun ArtistsScreen(
             ) {
                 val combinedSongs = remember(selectedArtists, songs) {
                     selectedArtists.flatMap { name ->
-                        songs.filter { it.artist == name }
+                        songs.filter { it.artist.trim().equals(name.trim(), ignoreCase = true) }
                             .sortedWith(compareBy({ it.album.lowercase() }, { it.trackNumber }, { it.title.lowercase() }))
                     }
                 }

@@ -224,34 +224,22 @@ fun OpenGLMusicVisualizer(
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
     val renderer = remember { VisualizerGLRenderer() }
-    var glSurfaceView by remember { mutableStateOf<GLSurfaceView?>(null) }
+    val glViewRef = remember { arrayOfNulls<GLSurfaceView>(1) }
 
-    DisposableEffect(lifecycleOwner, glSurfaceView) {
-        val view = glSurfaceView
+    DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_RESUME -> view?.onResume()
-                Lifecycle.Event.ON_PAUSE -> view?.onPause()
+                Lifecycle.Event.ON_RESUME -> glViewRef[0]?.onResume()
+                Lifecycle.Event.ON_PAUSE -> glViewRef[0]?.onPause()
                 else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-            view?.onPause()
-            view?.visibility = android.view.View.GONE
+            glViewRef[0]?.onPause()
+            glViewRef[0]?.visibility = android.view.View.GONE
         }
-    }
-
-    LaunchedEffect(glSurfaceView) {
-        val view = glSurfaceView ?: return@LaunchedEffect
-        delay(120)
-        view.onResume()
-        view.requestLayout()
-        view.requestRender()
-        delay(280)
-        view.requestLayout()
-        view.requestRender()
     }
 
     AndroidView(
@@ -263,12 +251,12 @@ fun OpenGLMusicVisualizer(
             renderer.setPlaying(isPlaying)
             renderer.setShowPcmWave(showPcmWave)
             GLSurfaceView(context).apply {
+                holder.setFormat(android.graphics.PixelFormat.OPAQUE)
                 setEGLContextClientVersion(2)
                 preserveEGLContextOnPause = true
                 setRenderer(renderer)
                 renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
-                onResume()
-                glSurfaceView = this
+                glViewRef[0] = this
             }
         },
         update = { view ->
@@ -404,6 +392,9 @@ private class VisualizerGLRenderer : GLSurfaceView.Renderer {
         smoothBass += (targetBass - smoothBass) * if (targetBass > smoothBass) attack else decay
         avgBass += (smoothBass - avgBass) * (dt * 2.2f).coerceAtMost(1f)
         val beatPunch = ((smoothBass - avgBass) * 2.4f).coerceIn(0f, 1.2f)
+        if (!smoothBass.isFinite()) smoothBass = 0f
+        if (!smoothMid.isFinite()) smoothMid = 0f
+        if (!smoothTreble.isFinite()) smoothTreble = 0f
         smoothMid += (targetMid - smoothMid) * if (targetMid > smoothMid) attack else decay
         smoothTreble += (targetTreble - smoothTreble) * if (targetTreble > smoothTreble) attack else decay
 

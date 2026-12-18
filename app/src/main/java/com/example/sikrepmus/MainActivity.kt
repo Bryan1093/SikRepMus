@@ -500,7 +500,6 @@ class MainActivity : ComponentActivity() {
                     ) {
                         currentSong?.let { activeSong ->
                             BackHandler { isNowPlayingVisible = false }
-                            val visualizerData by AudioVisualizerBus.data.collectAsState()
                             NowPlayingScreen(
                                 song = activeSong,
                                 isPlaying = isPlaying,
@@ -515,7 +514,6 @@ class MainActivity : ComponentActivity() {
                                 onRepeatClick = { viewModel.toggleRepeatMode() },
                                 onSeek = { viewModel.seekTo(it) },
                                 onClose = { isNowPlayingVisible = false },
-                                visualizerData = visualizerData,
                                 artworkColors = artworkColors,
                                 queue = queue,
                                 sleepTimerRemainingMs = sleepTimerRemainingMs,

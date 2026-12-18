@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
@@ -117,6 +118,8 @@ fun LibraryScreen(
     var showSortMenu by remember { mutableStateOf(false) }
     var showLibrarySearch by remember { mutableStateOf(false) }
     var libraryQuery by remember { mutableStateOf("") }
+    var librarySearchFilter by remember { mutableStateOf(SearchFilter.ALL) }
+    var isChildSelecting by remember { mutableStateOf(false) }
     var showNewPlaylistDialog by remember { mutableStateOf(false) }
     var newPlaylistName by remember { mutableStateOf("") }
 
@@ -134,6 +137,7 @@ fun LibraryScreen(
         pageCount = { libraryTabs.size }
     )
     LaunchedEffect(pagerState.currentPage) {
+        isChildSelecting = false
         onTabChanged(pagerState.currentPage)
     }
     val scope = rememberCoroutineScope()
@@ -203,7 +207,7 @@ fun LibraryScreen(
             if (filterType == "Artist") {
                 val artistName = filterValue.orEmpty()
                 val artistSongs = remember(songs, artistName) {
-                    songs.filter { it.artist == artistName }
+                    songs.filter { it.artist.trim().equals(artistName.trim(), ignoreCase = true) }
                 }
                 val artistAlbums = remember(artistSongs) {
                     artistSongs.groupBy { it.album }
@@ -246,7 +250,9 @@ fun LibraryScreen(
             val filteredSongs = when (filterType) {
                 "Album" -> {
                     val base = songs.filter { it.album == filterValue }
-                    if (parentArtistForAlbum != null) base.filter { it.artist == parentArtistForAlbum } else base
+                    if (parentArtistForAlbum != null) {
+                        base.filter { it.artist.trim().equals(parentArtistForAlbum!!.trim(), ignoreCase = true) }
+                    } else base
                 }
                 "Folder" -> songs.filter { File(it.path).parentFile?.name == filterValue }
                 "Genre" -> songs.filter { normalizeGenre(it.genre) == filterValue }
@@ -367,37 +373,226 @@ fun LibraryScreen(
                 }
 
                 AnimatedVisibility(visible = showLibrarySearch) {
-                    OutlinedTextField(
-                        value = libraryQuery,
-                        onValueChange = { libraryQuery = it },
-                        placeholder = { Text("Buscar canción, artista o álbum...") },
-                        leadingIcon = {
-                            Icon(
-                                Icons.Rounded.Search,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        },
-                        trailingIcon = {
-                            if (libraryQuery.isNotEmpty()) {
-                                IconButton(onClick = { libraryQuery = "" }) {
-                                    Icon(Icons.Rounded.Close, contentDescription = "Limpiar")
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        OutlinedTextField(
+                            value = libraryQuery,
+                            onValueChange = { libraryQuery = it },
+                            placeholder = { Text("Buscar canción, artista o álbum...") },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Rounded.Search,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            },
+                            trailingIcon = {
+                                if (libraryQuery.isNotEmpty()) {
+                                    IconButton(onClick = { libraryQuery = "" }) {
+                                        Icon(Icons.Rounded.Close, contentDescription = "Limpiar")
+                                    }
+                                }
+                            },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = SurfaceLevel1,
+                                unfocusedContainerColor = SurfaceLevel1,
+                                focusedBorderColor = MaterialTheme.colorScheme.primary,
+                                unfocusedBorderColor = HairlineBorder
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 4.dp)
+                        )
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(SearchFilter.entries) { filter ->
+                                val selected = librarySearchFilter == filter
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = { librarySearchFilter = filter },
+                                    label = {
+                                        Text(
+                                            text = filter.label,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                        )
+                                    },
+                                    shape = RoundedCornerShape(50)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (showLibrarySearch && libraryQuery.isNotBlank()) {
+                    val libArtists = remember(songs, libraryQuery) {
+                        songs.groupBy { it.artist.trim().lowercase() }
+                            .map { (_, list) ->
+                                val displayName = list.groupingBy { it.artist.trim() }
+                                    .eachCount()
+                                    .maxByOrNull { it.value }?.key ?: list.first().artist.trim()
+                                Triple(displayName, list.first(), list.map { it.album.trim().lowercase() }.distinct().size to list.size)
+                            }
+                            .filter { (artist, _, _) -> artist.contains(libraryQuery, ignoreCase = true) }
+                            .sortedBy { it.first.lowercase() }
+                    }
+                    val libAlbums = remember(songs, libraryQuery) {
+                        songs.groupBy { it.album }
+                            .filter { (album, list) ->
+                                album.contains(libraryQuery, ignoreCase = true) ||
+                                    list.any { it.artist.contains(libraryQuery, ignoreCase = true) }
+                            }
+                            .map { (album, list) -> Triple(album, list.first(), list.size) }
+                            .sortedBy { it.first.lowercase() }
+                    }
+                    LazyColumn(
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        contentPadding = PaddingValues(bottom = 104.dp)
+                    ) {
+                        if ((librarySearchFilter == SearchFilter.ALL || librarySearchFilter == SearchFilter.ARTISTS) && libArtists.isNotEmpty()) {
+                            item(key = "lib_hdr_art") {
+                                Text(
+                                    text = "Artistas (${libArtists.size})",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                                )
+                            }
+                            items(libArtists, key = { "lib_art_${it.first}" }) { (artist, firstSong, counts) ->
+                                val coverModel = rememberSongCoverModel(firstSong)
+                                Surface(
+                                    color = SurfaceLevel1,
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, HairlineBorder),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 4.dp)
+                                        .clickable {
+                                            parentArtistForAlbum = null
+                                            filterType = "Artist"
+                                            filterValue = artist
+                                            currentSubScreen = "FilteredList"
+                                        }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        AsyncImage(
+                                            model = coverModel,
+                                            contentDescription = null,
+                                            modifier = Modifier
+                                                .size(46.dp)
+                                                .clip(CircleShape)
+                                                .background(SurfaceGrey),
+                                            contentScale = ContentScale.Crop
+                                        )
+                                        Spacer(modifier = Modifier.width(12.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = artist,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = "${counts.first} álbumes · ${counts.second} pistas",
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                fontSize = 12.sp
+                                            )
+                                        }
+                                    }
                                 }
                             }
-                        },
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = SurfaceLevel1,
-                            unfocusedContainerColor = SurfaceLevel1,
-                            focusedBorderColor = MaterialTheme.colorScheme.primary,
-                            unfocusedBorderColor = HairlineBorder
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 4.dp)
-                    )
-                }
+                        }
+                        if ((librarySearchFilter == SearchFilter.ALL || librarySearchFilter == SearchFilter.ALBUMS) && libAlbums.isNotEmpty()) {
+                            item(key = "lib_hdr_alb") {
+                                Text(
+                                    text = "Álbumes (${libAlbums.size})",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 6.dp)
+                                )
+                            }
+                            items(libAlbums, key = { "lib_alb_${it.first}" }) { (album, firstSong, count) ->
+                                val coverModel = rememberSongCoverModel(firstSong)
+                                Surface(
+                                    color = SurfaceLevel1,
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, HairlineBorder),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 4.dp)
+                                        .clickable {
+                                            parentArtistForAlbum = null
+                                            filterType = "Album"
+                                            filterValue = album
+                                            currentSubScreen = "FilteredList"
+                                        }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        AsyncImage(
+                                            model = coverModel,
+                                            contentDescription = null,
+                                            modifier = Modifier
+                                                .size(46.dp)
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(SurfaceGrey),
+                                            contentScale = ContentScale.Crop
+                                        )
+                                        Spacer(modifier = Modifier.width(12.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = album,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = "${firstSong.artist} · $count pistas",
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                fontSize = 12.sp
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if ((librarySearchFilter == SearchFilter.ALL || librarySearchFilter == SearchFilter.SONGS) && displayedSongs.isNotEmpty()) {
+                            item(key = "lib_hdr_sng") {
+                                Text(
+                                    text = "Canciones (${displayedSongs.size})",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 6.dp)
+                                )
+                            }
+                            items(displayedSongs, key = { it.id }) { song ->
+                                SongItem(
+                                    song = song,
+                                    isSelected = song.id == currentSong?.id,
+                                    onClick = { onPlayPlaylistSong(displayedSongs, song) },
+                                    onToggleFavorite = { onToggleFavorite(song) },
+                                    onInfoClick = { onSongInfoClick(song) },
+                                    onPlayNextClick = { onPlayNext(song) },
+                                    onAddToQueueClick = { onAddToQueue(song) },
+                                    onAddToPlaylistClick = { onAddToPlaylist(song) },
+                                    onDeleteClick = { onDeleteSong(song) }
+                                )
+                            }
+                        }
+                    }
+                } else {
 
                 // Pill Tabs synced with HorizontalPager
                 LazyRow(
@@ -461,7 +656,8 @@ fun LibraryScreen(
                             onShuffleSelected = onShuffleList,
                             onAddMultipleToPlaylist = onAddMultipleToPlaylist,
                             onFavoriteSelected = onFavoriteMultiple,
-                            onDeleteSelected = onDeleteMultiple
+                            onDeleteSelected = onDeleteMultiple,
+                            onSelectionModeChanged = { isChildSelecting = it }
                         )
                         1 -> PlaylistsTabContent(
                             playlists = playlists,
@@ -481,6 +677,7 @@ fun LibraryScreen(
                             onToggleFavoriteAlbum = onToggleFavoriteAlbum,
                             onPlaySelectedAlbums = onPlayListInOrder,
                             onShuffleSelectedAlbums = onShuffleList,
+                            onSelectionModeChanged = { isChildSelecting = it },
                             onAlbumClick = {
                                 parentArtistForAlbum = null
                                 filterType = "Album"
@@ -496,6 +693,7 @@ fun LibraryScreen(
                             onToggleFavoriteArtist = onToggleFavoriteArtist,
                             onPlaySelectedArtists = onPlayListInOrder,
                             onShuffleSelectedArtists = onShuffleList,
+                            onSelectionModeChanged = { isChildSelecting = it },
                             onArtistClick = {
                                 parentArtistForAlbum = null
                                 filterType = "Artist"
@@ -566,12 +764,15 @@ fun LibraryScreen(
                                             onShuffleSelected = onShuffleList,
                                             onAddMultipleToPlaylist = onAddMultipleToPlaylist,
                                             onFavoriteSelected = onFavoriteMultiple,
-                                            onDeleteSelected = onDeleteMultiple
+                                            onDeleteSelected = onDeleteMultiple,
+                                            onSelectionModeChanged = { isChildSelecting = it }
                                         )
                                     }
                                     1 -> {
                                         val favArtistSongs = remember(displayedSongs, favoriteArtists) {
-                                            displayedSongs.filter { it.artist in favoriteArtists }
+                                            displayedSongs.filter { s ->
+                                                favoriteArtists.any { it.trim().equals(s.artist.trim(), ignoreCase = true) }
+                                            }
                                         }
                                         ArtistsScreen(
                                             songs = favArtistSongs,
@@ -580,6 +781,7 @@ fun LibraryScreen(
                                             onToggleFavoriteArtist = onToggleFavoriteArtist,
                                             onPlaySelectedArtists = onPlayListInOrder,
                                             onShuffleSelectedArtists = onShuffleList,
+                                            onSelectionModeChanged = { isChildSelecting = it },
                                             onArtistClick = {
                                                 parentArtistForAlbum = null
                                                 filterType = "Artist"
@@ -600,6 +802,7 @@ fun LibraryScreen(
                                             onToggleFavoriteAlbum = onToggleFavoriteAlbum,
                                             onPlaySelectedAlbums = onPlayListInOrder,
                                             onShuffleSelectedAlbums = onShuffleList,
+                                            onSelectionModeChanged = { isChildSelecting = it },
                                             onAlbumClick = {
                                                 parentArtistForAlbum = null
                                                 filterType = "Album"
@@ -637,14 +840,16 @@ fun LibraryScreen(
                                 onShuffleSelected = onShuffleList,
                                 onAddMultipleToPlaylist = onAddMultipleToPlaylist,
                                 onFavoriteSelected = onFavoriteMultiple,
-                                onDeleteSelected = onDeleteMultiple
+                                onDeleteSelected = onDeleteMultiple,
+                                onSelectionModeChanged = { isChildSelecting = it }
                             )
                         }
                     }
                 }
+                }
             }
 
-            if (currentSong != null) {
+            if (currentSong != null && !isChildSelecting) {
                 val progress = if (totalDuration > 0L) {
                     (currentPosition.toFloat() / totalDuration.toFloat()).coerceIn(0f, 1f)
                 } else 0f

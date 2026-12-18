@@ -111,6 +111,7 @@ fun MusicListScreen(
     onAddMultipleToPlaylist: ((List<Song>) -> Unit)? = null,
     onFavoriteSelected: ((List<Song>) -> Unit)? = null,
     onDeleteSelected: ((List<Song>) -> Unit)? = null,
+    onSelectionModeChanged: (Boolean) -> Unit = {},
     onBack: () -> Unit = {}
 ) {
     val listState = rememberLazyListState()
@@ -123,6 +124,8 @@ fun MusicListScreen(
     var selectedSongIds by remember(songs) { mutableStateOf<List<Long>>(emptyList()) }
     val inSelectionMode = selectedSongIds.isNotEmpty()
     BackHandler(enabled = inSelectionMode) { selectedSongIds = emptyList() }
+    LaunchedEffect(inSelectionMode) { onSelectionModeChanged(inSelectionMode) }
+    DisposableEffect(Unit) { onDispose { onSelectionModeChanged(false) } }
 
     fun toggleSelect(songId: Long) {
         selectedSongIds = if (songId in selectedSongIds) {

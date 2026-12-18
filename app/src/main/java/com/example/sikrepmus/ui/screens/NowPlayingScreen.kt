@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.sp
 import androidx.media3.common.Player
 import coil.compose.AsyncImage
 import com.example.sikrepmus.data.model.Song
+import com.example.sikrepmus.playback.AudioVisualizerBus
 import com.example.sikrepmus.playback.VisualizerData
 import com.example.sikrepmus.ui.components.MusicVisualizer
 import com.example.sikrepmus.ui.components.VisualizerStyle
@@ -267,7 +268,7 @@ fun NowPlayingScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(ObsidianBg)
+            .background(if (gpuPreset != null) Color.Transparent else ObsidianBg)
             .clickable(
                 enabled = isImmersiveVisuals || gpuPreset != null,
                 indication = null,
@@ -515,8 +516,9 @@ fun NowPlayingScreen(
                     animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
                     label = "artDragX"
                 )
+                val liveBassData by AudioVisualizerBus.data.collectAsState()
                 val bassPulse = if (isPlaying && visualMode != ActiveVisualMode.Off) {
-                    visualizerData.bass * 0.04f
+                    liveBassData.bass * 0.04f
                 } else 0f
                 val albumScale by animateFloatAsState(
                     targetValue = if (isPlaying) (0.98f + bassPulse) else 0.88f,
@@ -619,8 +621,9 @@ fun NowPlayingScreen(
                             .height(52.dp)
                             .padding(horizontal = 4.dp, vertical = 4.dp)
                     ) {
+                        val liveVis2d by AudioVisualizerBus.data.collectAsState()
                         MusicVisualizer(
-                            data = visualizerData,
+                            data = liveVis2d,
                             isPlaying = isPlaying,
                             style = if (visualMode == ActiveVisualMode.Bars2D) {
                                 VisualizerStyle.BARS
@@ -927,8 +930,9 @@ fun NowPlayingScreen(
 
                 val syncedLines = lyricsResult?.lines
                 if (showImmersiveLyrics && lyricsResult?.isSynced == true && syncedLines != null && activeLyricIdx >= 0) {
+                    val liveLyricVis by AudioVisualizerBus.data.collectAsState()
                     val bassPulseScale by animateFloatAsState(
-                        targetValue = if (isPlaying) 1f + (visualizerData.bass * 0.08f).coerceIn(0f, 0.10f) else 1f,
+                        targetValue = if (isPlaying) 1f + (liveLyricVis.bass * 0.08f).coerceIn(0f, 0.10f) else 1f,
                         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
                         label = "immersiveLyricPulse"
                     )

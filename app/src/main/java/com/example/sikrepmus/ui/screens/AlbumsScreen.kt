@@ -82,7 +82,8 @@ fun AlbumsScreen(
     favoriteAlbums: Set<String> = emptySet(),
     onToggleFavoriteAlbum: (String) -> Unit = {},
     onPlaySelectedAlbums: (List<Song>) -> Unit = {},
-    onShuffleSelectedAlbums: (List<Song>) -> Unit = {}
+    onShuffleSelectedAlbums: (List<Song>) -> Unit = {},
+    onSelectionModeChanged: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
@@ -94,6 +95,8 @@ fun AlbumsScreen(
     var selectedAlbums by remember(songs) { mutableStateOf<List<String>>(emptyList()) }
     val inSelectionMode = selectedAlbums.isNotEmpty()
     BackHandler(enabled = inSelectionMode) { selectedAlbums = emptyList() }
+    LaunchedEffect(inSelectionMode) { onSelectionModeChanged(inSelectionMode) }
+    DisposableEffect(Unit) { onDispose { onSelectionModeChanged(false) } }
 
     fun toggleSelect(name: String) {
         selectedAlbums = if (name in selectedAlbums) selectedAlbums - name else selectedAlbums + name
