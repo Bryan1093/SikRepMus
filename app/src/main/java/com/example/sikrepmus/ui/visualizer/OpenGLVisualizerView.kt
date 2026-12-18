@@ -544,13 +544,13 @@ private class VisualizerGLRenderer : GLSurfaceView.Renderer {
                 }
 
                 float plasma = 0.5 + 0.5 * sin(p.x + p.y + u_time * 0.5);
-                float ring = smoothstep(0.06, 0.0, abs(r - (0.38 + u_bass * 0.22 + 0.05 * sin(a * 6.0 + u_time * 2.0))));
+                float ring = 1.0 - smoothstep(0.0, 0.06, abs(r - (0.38 + u_bass * 0.22 + 0.05 * sin(a * 6.0 + u_time * 2.0))));
 
-                vec3 col = mix(vec3(0.035, 0.035, 0.045), u_colorA, pow(plasma, 2.1) * (0.45 + u_bass * 0.55));
-                col += u_colorB * pow(1.0 - plasma, 2.8) * (0.22 + u_mid * 0.5);
-                col += mix(u_colorA, u_colorB, 0.5) * ring * (0.4 + u_bass * 0.85);
+                vec3 col = mix(vec3(0.035, 0.035, 0.045), u_colorA, pow(max(plasma, 0.0001), 2.1) * (0.60 + u_bass * 0.55));
+                col += u_colorB * pow(max(1.0 - plasma, 0.0001), 2.8) * (0.35 + u_mid * 0.5);
+                col += mix(u_colorA, u_colorB, 0.5) * ring * (0.45 + u_bass * 0.85);
 
-                gl_FragColor = vec4(col * smoothstep(1.35, 0.15, r), 1.0);
+                gl_FragColor = vec4(clamp(col * (1.0 - smoothstep(0.15, 1.35, r)), 0.0, 1.0), 1.0);
             }
         """
 
@@ -582,7 +582,7 @@ private class VisualizerGLRenderer : GLSurfaceView.Renderer {
 
                 float rings = sin(invR * 7.0 * u_params.y - u_bass * 4.0) * 0.5 + 0.5;
                 float spokes = cos(a * 8.0 * u_params.y + u_time * 0.9) * 0.5 + 0.5;
-                float glow = pow(rings * (0.4 + 0.6 * spokes), 2.4) + bandEnergy * smoothstep(0.65, 0.12, r) * 0.9;
+                float glow = pow(max(rings * (0.4 + 0.6 * spokes), 0.0001), 2.4) + bandEnergy * (1.0 - smoothstep(0.12, 0.65, r)) * 0.9;
 
                 vec3 col = mix(u_colorA, u_colorB, 0.3 + 0.5 * u_treble);
                 vec3 finalCol = vec3(0.035, 0.035, 0.045) + col * glow * (0.55 + u_bass * 0.85);
@@ -618,7 +618,7 @@ private class VisualizerGLRenderer : GLSurfaceView.Renderer {
                 float wave2 = cos(centered.x * 6.0 * u_params.y - u_time * 3.1) * (0.06 + u_mid * 0.22);
                 float lineGlow = 0.025 / (abs(centered.y - (wave1 + wave2)) + 0.018);
 
-                float spectrumField = smoothstep(bandVal * 0.78 * u_params.z + 0.04, 0.0, abs(centered.y));
+                float spectrumField = 1.0 - smoothstep(0.0, max(bandVal * 0.78 * u_params.z + 0.04, 0.001), abs(centered.y));
                 vec3 col = vec3(0.035, 0.035, 0.045);
                 col += mix(u_colorA, u_colorB, uv.x) * spectrumField * (0.45 + u_bass * 0.55);
                 col += mix(u_colorA, u_colorB, 0.6) * lineGlow * 0.38;
@@ -654,7 +654,7 @@ private class VisualizerGLRenderer : GLSurfaceView.Renderer {
 
                 vec3 grad = mix(u_colorA, u_colorB, 0.5 + 0.5 * sin(r * 4.0 - u_time));
                 vec3 col = mix(vec3(0.035, 0.035, 0.045), grad, energy * (0.45 + u_bass * 0.7));
-                gl_FragColor = vec4(col * smoothstep(1.3, 0.1, r), 1.0);
+                gl_FragColor = vec4(clamp(col * (1.0 - smoothstep(0.1, 1.3, r)), 0.0, 1.0), 1.0);
             }
         """
 
@@ -707,11 +707,11 @@ private class VisualizerGLRenderer : GLSurfaceView.Renderer {
                 float a = atan(uv.y, uv.x);
 
                 float swirl = a + (2.5 * u_params.z) / (r + 0.25) - u_time * (1.4 + u_bass * 1.2);
-                float arm = pow(0.5 + 0.5 * sin(swirl * 4.0 * u_params.y), 2.8);
-                float core = smoothstep(0.35, 0.0, r) * (0.4 + u_bass * 0.9);
+                float arm = pow(max(0.5 + 0.5 * sin(swirl * 4.0 * u_params.y), 0.0001), 2.8);
+                float core = (1.0 - smoothstep(0.0, 0.35, r)) * (0.4 + u_bass * 0.9);
 
                 vec3 col = vec3(0.035, 0.035, 0.045);
-                col += u_colorA * arm * smoothstep(1.2, 0.08, r) * (0.55 + u_mid * 0.75);
+                col += u_colorA * arm * (1.0 - smoothstep(0.08, 1.2, r)) * (0.55 + u_mid * 0.75);
                 col += mix(u_colorA, u_colorB, 0.65) * core;
                 gl_FragColor = vec4(col, 1.0);
             }
@@ -739,7 +739,7 @@ private class VisualizerGLRenderer : GLSurfaceView.Renderer {
                     float fi = float(i);
                     float radius = mod(fi * 0.22 + u_time * (0.38 + u_bass * 0.25), 1.32);
                     float thickness = 0.014 + u_bands[i * 2] * 0.032;
-                    float wave = smoothstep(thickness, 0.0, abs(r - radius + 0.02 * sin(a * 6.0 * u_params.y + u_time * 2.0)));
+                    float wave = 1.0 - smoothstep(0.0, max(thickness, 0.001), abs(r - radius + 0.02 * sin(a * 6.0 * u_params.y + u_time * 2.0)));
                     ringAccum += wave * (1.0 - radius / 1.32);
                 }
 
@@ -766,15 +766,15 @@ private class VisualizerGLRenderer : GLSurfaceView.Renderer {
                 vec3 col = vec3(0.035, 0.035, 0.055);
 
                 float sunR = 0.28 * u_params.z + u_bass * 0.06;
-                float sun = smoothstep(sunR + 0.01, sunR - 0.01, length(p - vec2(0.0, 0.14)));
+                float sun = 1.0 - smoothstep(sunR - 0.01, sunR + 0.01, length(p - vec2(0.0, 0.14)));
                 float stripes = step(0.15, fract(p.y * 18.0 - u_time * 0.6));
                 if (p.y > 0.0) {
                     col += u_colorA * sun * (p.y > 0.14 ? 1.0 : stripes);
                 } else {
                     float z = -0.35 / min(p.y, -0.01);
                     float x = p.x * z;
-                    float gx = smoothstep(0.06, 0.0, abs(fract(x * 0.8 * u_params.y) - 0.5));
-                    float gz = smoothstep(0.08, 0.0, abs(fract(z * 0.8 * u_params.y - u_time * 2.2) - 0.5));
+                    float gx = 1.0 - smoothstep(0.0, 0.06, abs(fract(x * 0.8 * u_params.y) - 0.5));
+                    float gz = 1.0 - smoothstep(0.0, 0.08, abs(fract(z * 0.8 * u_params.y - u_time * 2.2) - 0.5));
                     float grid = max(gx, gz) * exp(-z * 0.14);
                     col += mix(u_colorA, u_colorB, 0.5) * grid * (0.65 + u_bass * 0.85);
                 }
@@ -814,7 +814,7 @@ private class VisualizerGLRenderer : GLSurfaceView.Renderer {
                     float rnd = hash(id + fi * 19.3);
                     vec2 offset = vec2(rnd - 0.5, fract(rnd * 37.0) - 0.5) * 0.65;
                     float d = length(gv - offset);
-                    float star = smoothstep(0.09 + u_treble * 0.05, 0.0, d) * smoothstep(0.0, 0.25, depth) * smoothstep(1.0, 0.7, depth);
+                    float star = (1.0 - smoothstep(0.0, 0.09 + u_treble * 0.05, d)) * smoothstep(0.0, 0.25, depth) * (1.0 - smoothstep(0.7, 1.0, depth));
                     vec3 starCol = mix(u_colorB, u_colorA, fract(rnd * 13.0));
                     col += starCol * star * (0.8 + u_bass * 0.9);
                 }
@@ -846,7 +846,7 @@ private class VisualizerGLRenderer : GLSurfaceView.Renderer {
 
                 float turb = sin(uv.x * 16.0 * u_params.y + u_time * 3.5) * 0.05 + cos(uv.y * 12.0 - u_time * 5.0) * 0.05;
                 float flameH = 0.16 + bandVal * 0.72 * u_params.z + u_bass * 0.14 + turb;
-                float intensity = smoothstep(flameH, 0.0, uv.y);
+                float intensity = 1.0 - smoothstep(0.0, max(flameH, 0.001), uv.y);
 
                 vec3 col = vec3(0.035, 0.035, 0.045);
                 col += mix(u_colorB, u_colorA, intensity) * intensity * 1.1;
@@ -874,7 +874,7 @@ private class VisualizerGLRenderer : GLSurfaceView.Renderer {
                 float petals = 6.0 * u_params.y;
                 float ring1 = sin(r * 16.0 - u_time * 2.0 + sin(a * petals + u_time)) * 0.5 + 0.5;
                 float ring2 = cos(r * 10.0 + u_time * 1.5 - cos(a * petals * 2.0 - u_time)) * 0.5 + 0.5;
-                float geo = pow(ring1 * ring2, 1.8) * smoothstep(1.2, 0.05, r);
+                float geo = pow(max(ring1 * ring2, 0.0001), 1.8) * (1.0 - smoothstep(0.05, 1.2, r));
 
                 vec3 col = vec3(0.035, 0.035, 0.045);
                 col += mix(u_colorA, u_colorB, ring1) * geo * (0.65 + u_bass * 0.9 + u_mid * 0.4);
@@ -905,7 +905,7 @@ private class VisualizerGLRenderer : GLSurfaceView.Renderer {
                 }
                 float f = 0.5 + 0.5 * sin(v * 0.7 + u_mid * 2.5);
                 vec3 col = vec3(0.035, 0.035, 0.045);
-                col += mix(u_colorA, u_colorB, f) * pow(f, 1.6) * (0.55 + u_bass * 0.75);
+                col += mix(u_colorA, u_colorB, f) * pow(max(f, 0.0001), 1.6) * (0.55 + u_bass * 0.75);
                 gl_FragColor = vec4(col, 1.0);
             }
         """
@@ -963,7 +963,7 @@ private class VisualizerGLRenderer : GLSurfaceView.Renderer {
                 float w2 = cos(p.y * 2.1 - t * 1.1 + cos(p.x * 1.3 + u_mid * 2.5));
                 float w3 = sin(length(p) * 3.0 - t * 1.4 - u_bass * 3.0);
                 float ice = abs(w1 + w2 + w3) * 0.333;
-                float ridge = pow(max(0.0, 1.0 - ice), 2.4);
+                float ridge = pow(max(0.0001, 1.0 - ice), 2.4);
 
                 vec3 col = vec3(0.03, 0.04, 0.06);
                 col += mix(u_colorA, u_colorB, ridge) * ridge * (0.75 + u_bass * 0.85 + u_treble * 0.4);
@@ -1031,7 +1031,7 @@ private class VisualizerGLRenderer : GLSurfaceView.Renderer {
                 float swirl = a + pull * (2.2 + u_mid * 2.0) - u_time * 0.9;
                 float ripple = sin(r * 22.0 - u_time * 3.0 - u_bass * 4.0 + sin(swirl * 3.0) * 1.6);
                 float ring = smoothstep(0.14, 0.22, r) * (0.5 + 0.5 * ripple);
-                float horizon = smoothstep(0.24, 0.15, r);
+                float horizon = 1.0 - smoothstep(0.15, 0.24, r);
                 float photonRing = exp(-abs(r - (0.19 + u_bass * 0.04)) * 28.0);
 
                 vec3 col = vec3(0.025, 0.03, 0.05);
