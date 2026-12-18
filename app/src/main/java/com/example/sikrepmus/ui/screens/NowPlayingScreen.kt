@@ -2185,11 +2185,11 @@ fun NowPlayingScreen(
 
                 val currentRing = visualMode as? ActiveVisualMode.SpectrumRing
                 if (currentRing != null) {
-                    Row(
+                    LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.padding(bottom = 10.dp)
                     ) {
-                        EstiloAnillo.entries.forEach { estilo ->
+                        items(EstiloAnillo.entries) { estilo ->
                             FilterChip(
                                 selected = currentRing.estilo == estilo,
                                 onClick = {
@@ -2197,7 +2197,7 @@ fun NowPlayingScreen(
                                     visualMode = ActiveVisualMode.SpectrumRing(estilo)
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 },
-                                label = { Text("Estilo anillo: ${estilo.etiqueta}", fontSize = 11.sp) }
+                                label = { Text(estilo.etiqueta, fontSize = 11.sp) }
                             )
                         }
                     }
