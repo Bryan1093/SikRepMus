@@ -24,11 +24,13 @@ fun AnilloEspectro(
     estilo: EstiloAnillo,
     reproduciendo: Boolean,
     colorAcento: Color,
+    mostrarOndaPcm: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val datos by AudioVisualizerBus.data.collectAsState()
     val bandasSuaves = remember { FloatArray(32) }
     val trazos = remember { Array(4) { Path() } }
+    val trazoOnda = remember { Path() }
     val puntosX = remember { FloatArray(64) }
     val puntosY = remember { FloatArray(64) }
     val fase = remember { mutableFloatStateOf(0f) }
@@ -62,7 +64,14 @@ fun AnilloEspectro(
         reloj.longValue
         val centro = Offset(size.width * 0.5f, size.height * 0.5f)
         val radioBase = min(size.width, size.height) * 0.34f * (1f + gravesSuaves.floatValue * 0.08f)
-        val alcanceMax = min(size.width, size.height) * 0.15f
+        val alcanceMax = min(size.width, size.height) * 0.12f
+
+        drawCircle(
+            color = colorAcento.copy(alpha = 0.22f + gravesSuaves.floatValue * 0.25f),
+            radius = radioBase * 1.015f,
+            center = centro,
+            style = Stroke(width = 4.5f)
+        )
 
         if (estilo == EstiloAnillo.BARRAS) {
             val totalBarras = 64
@@ -133,6 +142,40 @@ fun AnilloEspectro(
                     style = Stroke(width = grosor, cap = StrokeCap.Round)
                 )
             }
+        }
+
+        if (mostrarOndaPcm && reproduciendo && datos.waveform.isNotEmpty()) {
+            val muestras = datos.waveform
+            val totalOnda = 64
+            val paso = (muestras.size / totalOnda).coerceAtLeast(1)
+            val radioOndaBase = radioBase * 1.08f
+            val ampOnda = min(size.width, size.height) * (0.045f + gravesSuaves.floatValue * 0.055f)
+            trazoOnda.reset()
+            for (p in 0 until totalOnda) {
+                val m = muestras[(p * paso).coerceAtMost(muestras.lastIndex)]
+                val r = radioOndaBase + m * ampOnda
+                val ang = (p.toFloat() / totalOnda.toFloat()) * (2.0 * PI).toFloat() + fase.floatValue * 0.35f
+                puntosX[p] = centro.x + cos(ang) * r
+                puntosY[p] = centro.y + sin(ang) * r
+            }
+            val iniX = (puntosX[totalOnda - 1] + puntosX[0]) * 0.5f
+            val iniY = (puntosY[totalOnda - 1] + puntosY[0]) * 0.5f
+            trazoOnda.moveTo(iniX, iniY)
+            for (p in 0 until totalOnda) {
+                val sig = (p + 1) % totalOnda
+                trazoOnda.quadraticTo(
+                    puntosX[p],
+                    puntosY[p],
+                    (puntosX[p] + puntosX[sig]) * 0.5f,
+                    (puntosY[p] + puntosY[sig]) * 0.5f
+                )
+            }
+            trazoOnda.close()
+            drawPath(
+                path = trazoOnda,
+                color = colorAcento.copy(alpha = 0.72f),
+                style = Stroke(width = 3.0f, cap = StrokeCap.Round)
+            )
         }
     }
 }

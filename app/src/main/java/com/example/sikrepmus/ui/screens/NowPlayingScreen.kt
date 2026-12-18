@@ -583,6 +583,18 @@ fun NowPlayingScreen(
 
                 val ringMode = visualMode as? ActiveVisualMode.SpectrumRing
                 val coverShape = if (ringMode != null) CircleShape else RoundedCornerShape(26.dp)
+                var ringVinylAngle by remember { mutableFloatStateOf(0f) }
+                LaunchedEffect(ringMode != null, isPlaying) {
+                    if (ringMode == null || !isPlaying) return@LaunchedEffect
+                    var lastNs = System.nanoTime()
+                    while (true) {
+                        withFrameNanos { now ->
+                            val dt = ((now - lastNs) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+                            lastNs = now
+                            ringVinylAngle = (ringVinylAngle + dt * 28f) % 360f
+                        }
+                    }
+                }
 
                 Box(
                     modifier = Modifier
@@ -596,6 +608,7 @@ fun NowPlayingScreen(
                             estilo = ringMode.estilo,
                             reproduciendo = isPlaying,
                             colorAcento = primary,
+                            mostrarOndaPcm = showPcmWave,
                             modifier = Modifier.fillMaxSize()
                         )
                     }
@@ -643,6 +656,9 @@ fun NowPlayingScreen(
                                         translationY = absX * 0.14f
                                         rotationZ = (animatedOffsetX / 35f).coerceIn(-6f, 6f)
                                     }
+                                }
+                                if (ringMode != null) {
+                                    rotationZ += ringVinylAngle
                                 }
                             }
                             .shadow(
