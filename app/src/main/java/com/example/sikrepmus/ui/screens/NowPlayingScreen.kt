@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -198,17 +199,30 @@ fun NowPlayingScreen(
         var avgBass = 0f
         var lastVibMs = 0L
         AudioVisualizerBus.data.collect { data ->
-            avgBass = avgBass * 0.90f + data.bass * 0.10f
+            avgBass = avgBass * 0.93f + data.bass * 0.07f
             val now = android.os.SystemClock.elapsedRealtime()
-            if (data.bass - avgBass > 0.22f && data.bass > 0.45f && now - lastVibMs >= 180L) {
+            if (data.bass - avgBass > 0.08f && data.bass > 0.32f && now - lastVibMs >= 160L) {
                 lastVibMs = now
                 runCatching {
+                    val durMs = (32L + (data.bass * 24f).toLong()).coerceIn(32L, 58L)
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        val amp = (data.bass * 175f).toInt().coerceIn(45, 190)
-                        vibrator.vibrate(VibrationEffect.createOneShot(18L, amp))
+                        val amp = if (vibrator.hasAmplitudeControl()) {
+                            (140 + (data.bass * 115f).toInt()).coerceIn(140, 255)
+                        } else {
+                            VibrationEffect.DEFAULT_AMPLITUDE
+                        }
+                        val effect = VibrationEffect.createOneShot(durMs, amp)
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            val attrs = VibrationAttributes.Builder()
+                                .setUsage(VibrationAttributes.USAGE_MEDIA)
+                                .build()
+                            vibrator.vibrate(effect, attrs)
+                        } else {
+                            vibrator.vibrate(effect)
+                        }
                     } else {
                         @Suppress("DEPRECATION")
-                        vibrator.vibrate(18L)
+                        vibrator.vibrate(durMs)
                     }
                 }
             }

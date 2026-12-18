@@ -31,7 +31,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -58,6 +60,7 @@ fun SettingsScreen(
     onOpenProUpgrade: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
     val folders by viewModel.folders.collectAsState()
     val songs by viewModel.songs.collectAsState()
     val minDurationSec by viewModel.minDurationSec.collectAsState()
@@ -591,7 +594,12 @@ fun SettingsScreen(
                             }
                             Switch(
                                 checked = bassHapticsEnabled,
-                                onCheckedChange = { viewModel.setBassHapticsEnabled(it) }
+                                onCheckedChange = { enabled ->
+                                    viewModel.setBassHapticsEnabled(enabled)
+                                    if (enabled) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    }
+                                }
                             )
                         }
                     }
