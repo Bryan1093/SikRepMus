@@ -1,11 +1,14 @@
 package com.example.sikrepmus.ui.screens
 
 import android.content.Context
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateZoom
@@ -26,10 +29,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PlaylistAdd
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -97,6 +106,11 @@ fun MusicListScreen(
     onAddToQueue: (Song) -> Unit = {},
     onAddToPlaylist: (Song) -> Unit = {},
     onDeleteSong: (Song) -> Unit = {},
+    onPlaySelected: ((List<Song>) -> Unit)? = null,
+    onShuffleSelected: ((List<Song>) -> Unit)? = null,
+    onAddMultipleToPlaylist: ((List<Song>) -> Unit)? = null,
+    onFavoriteSelected: ((List<Song>) -> Unit)? = null,
+    onDeleteSelected: ((List<Song>) -> Unit)? = null,
     onBack: () -> Unit = {}
 ) {
     val listState = rememberLazyListState()
@@ -105,6 +119,18 @@ fun MusicListScreen(
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     val alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ#".toList()
+
+    var selectedSongIds by remember(songs) { mutableStateOf<List<Long>>(emptyList()) }
+    val inSelectionMode = selectedSongIds.isNotEmpty()
+    BackHandler(enabled = inSelectionMode) { selectedSongIds = emptyList() }
+
+    fun toggleSelect(songId: Long) {
+        selectedSongIds = if (songId in selectedSongIds) {
+            selectedSongIds - songId
+        } else {
+            selectedSongIds + songId
+        }
+    }
 
     var density by remember {
         val sp = context.applicationContext.getSharedPreferences(UI_PREFS_NAME, Context.MODE_PRIVATE)
@@ -299,10 +325,19 @@ fun MusicListScreen(
                                         }
                                     }
                                     items(songs, key = { it.id }) { song ->
+                                        val multiSelected = song.id in selectedSongIds
                                         SongGridItem(
                                             song = song,
                                             isSelected = song.id == currentSong?.id,
-                                            onClick = { onSongClick(song) },
+                                            inSelectionMode = inSelectionMode,
+                                            isMultiSelected = multiSelected,
+                                            onClick = {
+                                                if (inSelectionMode) toggleSelect(song.id) else onSongClick(song)
+                                            },
+                                            onLongClick = {
+                                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                toggleSelect(song.id)
+                                            },
                                             onToggleFavorite = { onToggleFavorite(song) },
                                             onInfoClick = { onSongInfoClick(song) },
                                             onPlayNextClick = { onPlayNext(song) },
@@ -324,11 +359,20 @@ fun MusicListScreen(
                                         }
                                     }
                                     items(songs, key = { it.id }) { song ->
+                                        val multiSelected = song.id in selectedSongIds
                                         SongItem(
                                             song = song,
                                             isSelected = song.id == currentSong?.id,
                                             compact = activeDensity == SongListDensity.COMPACT,
-                                            onClick = { onSongClick(song) },
+                                            inSelectionMode = inSelectionMode,
+                                            isMultiSelected = multiSelected,
+                                            onClick = {
+                                                if (inSelectionMode) toggleSelect(song.id) else onSongClick(song)
+                                            },
+                                            onLongClick = {
+                                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                toggleSelect(song.id)
+                                            },
                                             onToggleFavorite = { onToggleFavorite(song) },
                                             onInfoClick = { onSongInfoClick(song) },
                                             onPlayNextClick = { onPlayNext(song) },
@@ -394,7 +438,7 @@ fun MusicListScreen(
 
             // Mini Player with animation
             AnimatedVisibility(
-                visible = showMiniPlayer && currentSong != null,
+                visible = showMiniPlayer && currentSong != null && !inSelectionMode,
                 enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
                 exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
                 modifier = Modifier
@@ -415,6 +459,68 @@ fun MusicListScreen(
                         onNextClick = onNextClick,
                         modifier = Modifier.clickable { onMiniPlayerClick() }
                     )
+                }
+            }
+
+            // Multi-select action bar
+            AnimatedVisibility(
+                visible = inSelectionMode,
+                enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
+                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(14.dp)
+            ) {
+                val chosen = remember(selectedSongIds, songs) {
+                    selectedSongIds.mapNotNull { id -> songs.find { it.id == id } }
+                }
+                Surface(
+                    color = SurfaceLevel2,
+                    shape = RoundedCornerShape(18.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)),
+                    shadowElevation = 10.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(onClick = { selectedSongIds = emptyList() }) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Cancelar")
+                        }
+                        Text(
+                            text = "${chosen.size}",
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontSize = 16.sp,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (onPlaySelected != null) {
+                            IconButton(onClick = { onPlaySelected(chosen); selectedSongIds = emptyList() }) {
+                                Icon(Icons.Rounded.PlayArrow, contentDescription = "Reproducir")
+                            }
+                        }
+                        if (onShuffleSelected != null) {
+                            IconButton(onClick = { onShuffleSelected(chosen); selectedSongIds = emptyList() }) {
+                                Icon(Icons.Rounded.Shuffle, contentDescription = "Aleatorio")
+                            }
+                        }
+                        if (onFavoriteSelected != null) {
+                            IconButton(onClick = { onFavoriteSelected(chosen); selectedSongIds = emptyList() }) {
+                                Icon(Icons.Default.Favorite, contentDescription = "Favoritos", tint = MaterialTheme.colorScheme.primary)
+                            }
+                        }
+                        if (onAddMultipleToPlaylist != null) {
+                            IconButton(onClick = { onAddMultipleToPlaylist(chosen); selectedSongIds = emptyList() }) {
+                                Icon(Icons.Rounded.PlaylistAdd, contentDescription = "A playlist")
+                            }
+                        }
+                        if (onDeleteSelected != null) {
+                            IconButton(onClick = { onDeleteSelected(chosen); selectedSongIds = emptyList() }) {
+                                Icon(Icons.Default.Delete, contentDescription = "Eliminar", tint = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -540,11 +646,15 @@ private fun PlaybackHeaderRow(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SongGridItem(
     song: Song,
     isSelected: Boolean,
+    inSelectionMode: Boolean = false,
+    isMultiSelected: Boolean = false,
     onClick: () -> Unit,
+    onLongClick: () -> Unit = {},
     onToggleFavorite: () -> Unit = {},
     onInfoClick: () -> Unit = {},
     onPlayNextClick: () -> Unit = {},
@@ -558,14 +668,14 @@ fun SongGridItem(
     Surface(
         shape = RoundedCornerShape(14.dp),
         border = BorderStroke(
-            width = if (isSelected) 2.dp else 1.dp,
-            color = if (isSelected) MaterialTheme.colorScheme.primary else HairlineBorder
+            width = if (isSelected || isMultiSelected) 2.dp else 1.dp,
+            color = if (isSelected || isMultiSelected) MaterialTheme.colorScheme.primary else HairlineBorder
         ),
         color = SurfaceGrey,
         modifier = Modifier
             .fillMaxWidth()
             .aspectRatio(1f)
-            .clickable { onClick() }
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             AsyncImage(
@@ -574,6 +684,17 @@ fun SongGridItem(
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop
             )
+            if (inSelectionMode) {
+                Icon(
+                    imageVector = if (isMultiSelected) Icons.Default.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                    contentDescription = null,
+                    tint = if (isMultiSelected) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.85f),
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(8.dp)
+                        .size(22.dp)
+                )
+            }
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
@@ -680,12 +801,16 @@ private fun SongDropdownMenu(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SongItem(
     song: Song,
     isSelected: Boolean,
     compact: Boolean = false,
+    inSelectionMode: Boolean = false,
+    isMultiSelected: Boolean = false,
     onClick: () -> Unit,
+    onLongClick: () -> Unit = {},
     onToggleFavorite: () -> Unit = {},
     onInfoClick: () -> Unit = {},
     onPlayNextClick: () -> Unit = {},
@@ -694,8 +819,12 @@ fun SongItem(
     onDeleteClick: () -> Unit = {}
 ) {
     val backgroundColor by animateColorAsState(
-        if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.15f)
-        else Color.Transparent, label = "bgColor"
+        when {
+            isMultiSelected -> MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
+            isSelected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.15f)
+            else -> Color.Transparent
+        },
+        label = "bgColor"
     )
     var showMenu by remember { mutableStateOf(false) }
     val coverModel = rememberSongCoverModel(song)
@@ -705,7 +834,7 @@ fun SongItem(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .clickable { onClick() }
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
     ) {
         Row(
             modifier = Modifier
@@ -713,6 +842,15 @@ fun SongItem(
                 .fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            if (inSelectionMode) {
+                Icon(
+                    imageVector = if (isMultiSelected) Icons.Default.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                    contentDescription = null,
+                    tint = if (isMultiSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(22.dp)
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+            }
             if (!compact) {
                 AsyncImage(
                     model = coverModel,
@@ -746,14 +884,16 @@ fun SongItem(
                 )
             }
 
-            if (song.isFavorite) {
+            IconButton(
+                onClick = onToggleFavorite,
+                modifier = Modifier.size(34.dp)
+            ) {
                 Icon(
-                    Icons.Default.Favorite,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(16.dp).padding(end = 2.dp)
+                    imageVector = if (song.isFavorite) Icons.Default.Favorite else Icons.Outlined.FavoriteBorder,
+                    contentDescription = if (song.isFavorite) "Quitar de favoritos" else "Me gusta",
+                    tint = if (song.isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
                 )
-                Spacer(modifier = Modifier.width(6.dp))
             }
 
             Box {

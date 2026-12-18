@@ -100,6 +100,8 @@ class MainActivity : ComponentActivity() {
                 val sleepTimerRemainingMs by viewModel.sleepTimerRemainingMs.collectAsState()
                 val searchQuery by viewModel.searchQuery.collectAsState()
                 val searchResults by viewModel.searchResults.collectAsState()
+                val favoriteArtists by viewModel.favoriteArtists.collectAsState()
+                val favoriteAlbums by viewModel.favoriteAlbums.collectAsState()
                 val isPlaying by viewModel.isPlaying
                 val currentPosition by viewModel.currentPosition
                 val totalDuration by viewModel.totalDuration
@@ -114,7 +116,7 @@ class MainActivity : ComponentActivity() {
                 var libFilterType by remember { mutableStateOf<String?>(null) }
                 var libFilterValue by remember { mutableStateOf<String?>(null) }
                 var infoDialogSong by remember { mutableStateOf<Song?>(null) }
-                var playlistPickerSong by remember { mutableStateOf<Song?>(null) }
+                var playlistPickerSongs by remember { mutableStateOf<List<Song>>(emptyList()) }
                 var newPlaylistInPicker by remember { mutableStateOf("") }
                 var pendingDeleteSong by remember { mutableStateOf<Song?>(null) }
                 var legacyDeleteDialogSong by remember { mutableStateOf<Song?>(null) }
@@ -222,10 +224,16 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
-                playlistPickerSong?.let { songForPlaylist ->
+                if (playlistPickerSongs.isNotEmpty()) {
+                    val pickerSongs = playlistPickerSongs
                     AlertDialog(
-                        onDismissRequest = { playlistPickerSong = null },
-                        title = { Text("Agregar a playlist") },
+                        onDismissRequest = { playlistPickerSongs = emptyList() },
+                        title = {
+                            Text(
+                                if (pickerSongs.size == 1) "Agregar a playlist"
+                                else "Agregar ${pickerSongs.size} canciones a playlist"
+                            )
+                        },
                         text = {
                             Column {
                                 OutlinedTextField(
@@ -242,13 +250,13 @@ class MainActivity : ComponentActivity() {
                                                 modifier = Modifier
                                                     .fillMaxWidth()
                                                     .clickable {
-                                                        viewModel.addSongToPlaylist(item.playlist.id, songForPlaylist.id)
+                                                        viewModel.addSongsToPlaylist(item.playlist.id, pickerSongs.map { it.id })
                                                         Toast.makeText(
                                                             this@MainActivity,
-                                                            "Agregada a ${item.playlist.name}",
+                                                            "Agregado a ${item.playlist.name}",
                                                             Toast.LENGTH_SHORT
                                                         ).show()
-                                                        playlistPickerSong = null
+                                                        playlistPickerSongs = emptyList()
                                                     }
                                                     .padding(vertical = 10.dp),
                                                 verticalAlignment = Alignment.CenterVertically
@@ -271,9 +279,9 @@ class MainActivity : ComponentActivity() {
                                 onClick = {
                                     if (newPlaylistInPicker.isNotBlank()) {
                                         val name = newPlaylistInPicker.trim()
-                                        viewModel.createPlaylist(name, songForPlaylist.id)
+                                        viewModel.createPlaylistWithSongs(name, pickerSongs.map { it.id })
                                         newPlaylistInPicker = ""
-                                        playlistPickerSong = null
+                                        playlistPickerSongs = emptyList()
                                         Toast.makeText(this@MainActivity, "Playlist \"$name\" creada", Toast.LENGTH_SHORT).show()
                                     }
                                 }
@@ -282,7 +290,7 @@ class MainActivity : ComponentActivity() {
                             }
                         },
                         dismissButton = {
-                            TextButton(onClick = { playlistPickerSong = null }) {
+                            TextButton(onClick = { playlistPickerSongs = emptyList() }) {
                                 Text("Cerrar")
                             }
                         }
@@ -406,7 +414,7 @@ class MainActivity : ComponentActivity() {
                                         viewModel.addToQueue(it)
                                         Toast.makeText(this@MainActivity, "Agregada a la cola", Toast.LENGTH_SHORT).show()
                                     },
-                                    onAddToPlaylist = { playlistPickerSong = it },
+                                    onAddToPlaylist = { playlistPickerSongs = listOf(it) },
                                     onDeleteSong = { requestDeleteSong(it) },
                                     onSortOrderChange = { viewModel.setSortOrder(it) },
                                     onCreatePlaylist = { viewModel.createPlaylist(it) },
@@ -415,7 +423,19 @@ class MainActivity : ComponentActivity() {
                                     initialFilterType = libFilterType,
                                     initialFilterValue = libFilterValue,
                                     initialTab = viewModel.getLastLibraryTab(),
-                                    onTabChanged = { viewModel.setLastLibraryTab(it) }
+                                    onTabChanged = { viewModel.setLastLibraryTab(it) },
+                                    favoriteArtists = favoriteArtists,
+                                    favoriteAlbums = favoriteAlbums,
+                                    onToggleFavoriteArtist = { viewModel.toggleFavoriteArtist(it) },
+                                    onToggleFavoriteAlbum = { viewModel.toggleFavoriteAlbum(it) },
+                                    onAddMultipleToPlaylist = { playlistPickerSongs = it },
+                                    onFavoriteMultiple = { list ->
+                                        viewModel.setSongsFavorite(list.map { it.id }, true)
+                                        Toast.makeText(this@MainActivity, "${list.size} canciones en favoritos", Toast.LENGTH_SHORT).show()
+                                    },
+                                    onDeleteMultiple = { list ->
+                                        list.firstOrNull()?.let { requestDeleteSong(it) }
+                                    }
                                 )
                                 1 -> EqualizerScreen(onRequirePro = { showProUpgrade = true })
                                 2 -> SearchScreen(
@@ -427,6 +447,19 @@ class MainActivity : ComponentActivity() {
                                     currentPosition = currentPosition,
                                     totalDuration = totalDuration,
                                     isChristmasTheme = isChristmasTheme,
+                                    allSongs = songs,
+                                    onArtistClick = { artist ->
+                                        libFilterType = "Artist"
+                                        libFilterValue = artist
+                                        libSubScreen = "FilteredList"
+                                        selectedTab = 0
+                                    },
+                                    onAlbumClick = { album ->
+                                        libFilterType = "Album"
+                                        libFilterValue = album
+                                        libSubScreen = "FilteredList"
+                                        selectedTab = 0
+                                    },
                                     onSongClick = { viewModel.playSong(it) },
                                     onMiniPlayerClick = { isNowPlayingVisible = true },
                                     onPlayPauseClick = { viewModel.togglePlayPause() },
@@ -442,7 +475,7 @@ class MainActivity : ComponentActivity() {
                                         viewModel.addToQueue(it)
                                         Toast.makeText(this@MainActivity, "Agregada a la cola", Toast.LENGTH_SHORT).show()
                                     },
-                                    onAddToPlaylist = { playlistPickerSong = it },
+                                    onAddToPlaylist = { playlistPickerSongs = listOf(it) },
                                     onDeleteSong = { requestDeleteSong(it) }
                                 )
                                 3 -> SettingsScreen(
@@ -462,8 +495,8 @@ class MainActivity : ComponentActivity() {
                                 dampingRatio = 0.85f,
                                 stiffness = Spring.StiffnessMediumLow
                             )
-                        ) + fadeIn(),
-                        exit = slideOutVertically(targetOffsetY = { it }) + fadeOut()
+                        ),
+                        exit = slideOutVertically(targetOffsetY = { it })
                     ) {
                         currentSong?.let { activeSong ->
                             BackHandler { isNowPlayingVisible = false }
@@ -495,7 +528,7 @@ class MainActivity : ComponentActivity() {
                                 onMoveQueueItem = { from, to -> viewModel.moveQueueItem(from, to) },
                                 onStartSleepTimer = { viewModel.startSleepTimer(it) },
                                 onCancelSleepTimer = { viewModel.cancelSleepTimer() },
-                                onAddToPlaylist = { playlistPickerSong = activeSong },
+                                onAddToPlaylist = { playlistPickerSongs = listOf(activeSong) },
                                 onOpenEqualizer = {
                                     isNowPlayingVisible = false
                                     selectedTab = 1

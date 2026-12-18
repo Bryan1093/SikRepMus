@@ -94,6 +94,26 @@ class MusicRepository(
         settingsPrefs.edit().putBoolean("auto_resume_headset", enabled).apply()
     }
 
+    fun getFavoriteArtists(): Set<String> =
+        settingsPrefs.getStringSet("favorite_artists", emptySet())?.toSet() ?: emptySet()
+
+    fun toggleFavoriteArtist(artist: String): Set<String> {
+        val next = getFavoriteArtists().toMutableSet()
+        if (!next.add(artist)) next.remove(artist)
+        settingsPrefs.edit().putStringSet("favorite_artists", next).apply()
+        return next
+    }
+
+    fun getFavoriteAlbums(): Set<String> =
+        settingsPrefs.getStringSet("favorite_albums", emptySet())?.toSet() ?: emptySet()
+
+    fun toggleFavoriteAlbum(album: String): Set<String> {
+        val next = getFavoriteAlbums().toMutableSet()
+        if (!next.add(album)) next.remove(album)
+        settingsPrefs.edit().putStringSet("favorite_albums", next).apply()
+        return next
+    }
+
     fun getPlaylistsFlow(): Flow<List<PlaylistEntity>> {
         return playlistDao?.getAllPlaylists() ?: flowOf(emptyList())
     }

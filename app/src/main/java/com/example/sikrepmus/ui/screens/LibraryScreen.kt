@@ -21,10 +21,14 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
@@ -33,16 +37,23 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import com.example.sikrepmus.data.model.Song
 import com.example.sikrepmus.ui.theme.HairlineBorder
 import com.example.sikrepmus.ui.theme.MonoTabularStyle
+import com.example.sikrepmus.ui.theme.SurfaceGrey
 import com.example.sikrepmus.ui.theme.SurfaceLevel1
 import com.example.sikrepmus.ui.theme.SurfaceLevel2
 import com.example.sikrepmus.ui.viewmodel.PlaylistWithSongs
 import com.example.sikrepmus.ui.viewmodel.SortOrder
 import com.example.sikrepmus.util.normalizeGenre
+import com.example.sikrepmus.util.rememberSongCoverModel
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -88,12 +99,21 @@ fun LibraryScreen(
     initialFilterType: String? = null,
     initialFilterValue: String? = null,
     initialTab: Int = 0,
-    onTabChanged: (Int) -> Unit = {}
+    onTabChanged: (Int) -> Unit = {},
+    favoriteArtists: Set<String> = emptySet(),
+    favoriteAlbums: Set<String> = emptySet(),
+    onToggleFavoriteArtist: (String) -> Unit = {},
+    onToggleFavoriteAlbum: (String) -> Unit = {},
+    onAddMultipleToPlaylist: (List<Song>) -> Unit = {},
+    onFavoriteMultiple: (List<Song>) -> Unit = {},
+    onDeleteMultiple: (List<Song>) -> Unit = {}
 ) {
     var currentSubScreen by remember(initialSubScreen) { mutableStateOf(initialSubScreen) }
     var filterType by remember(initialFilterType) { mutableStateOf(initialFilterType) }
     var filterValue by remember(initialFilterValue) { mutableStateOf(initialFilterValue) }
+    var parentArtistForAlbum by remember { mutableStateOf<String?>(null) }
     var selectedPlaylistId by remember { mutableStateOf<Long?>(null) }
+    var favoritesTabFilter by remember { mutableIntStateOf(0) } // 0=Canciones, 1=Artistas, 2=Álbumes
     var showSortMenu by remember { mutableStateOf(false) }
     var showLibrarySearch by remember { mutableStateOf(false) }
     var libraryQuery by remember { mutableStateOf("") }
@@ -152,7 +172,13 @@ fun LibraryScreen(
     }
 
     BackHandler(enabled = currentSubScreen == "FilteredList") {
-        currentSubScreen = "Main"
+        if (filterType == "Album" && parentArtistForAlbum != null) {
+            filterType = "Artist"
+            filterValue = parentArtistForAlbum
+            parentArtistForAlbum = null
+        } else {
+            currentSubScreen = "Main"
+        }
     }
 
     Box(
@@ -174,9 +200,54 @@ fun LibraryScreen(
             label = "libraryZoomTransition"
         ) { subScreen ->
         if (subScreen == "FilteredList") {
+            if (filterType == "Artist") {
+                val artistName = filterValue.orEmpty()
+                val artistSongs = remember(songs, artistName) {
+                    songs.filter { it.artist == artistName }
+                }
+                val artistAlbums = remember(artistSongs) {
+                    artistSongs.groupBy { it.album }
+                        .map { (albumName, list) -> Triple(albumName, list.first(), list.size) }
+                        .sortedBy { it.first.lowercase() }
+                }
+                val isArtistFav = artistName in favoriteArtists
+                ArtistDetailScreen(
+                    artistName = artistName,
+                    artistSongs = artistSongs,
+                    artistAlbums = artistAlbums,
+                    isFavorite = isArtistFav,
+                    currentSong = currentSong,
+                    isPlaying = isPlaying,
+                    currentPosition = currentPosition,
+                    totalDuration = totalDuration,
+                    isChristmasTheme = isChristmasTheme,
+                    onBack = { currentSubScreen = "Main" },
+                    onToggleFavoriteArtist = { onToggleFavoriteArtist(artistName) },
+                    onPlayAll = { onPlayListInOrder(artistSongs) },
+                    onShuffleAll = { onShuffleList(artistSongs) },
+                    onAlbumClick = { albumName ->
+                        parentArtistForAlbum = artistName
+                        filterType = "Album"
+                        filterValue = albumName
+                    },
+                    onSongClick = { song -> onPlayPlaylistSong(artistSongs, song) },
+                    onToggleFavorite = onToggleFavorite,
+                    onSongInfoClick = onSongInfoClick,
+                    onPlayNext = onPlayNext,
+                    onAddToQueue = onAddToQueue,
+                    onAddToPlaylist = onAddToPlaylist,
+                    onDeleteSong = onDeleteSong,
+                    onMiniPlayerClick = onMiniPlayerClick,
+                    onPlayPauseClick = onPlayPauseClick,
+                    onPreviousClick = onPreviousClick,
+                    onNextClick = onNextClick
+                )
+            } else {
             val filteredSongs = when (filterType) {
-                "Album" -> songs.filter { it.album == filterValue }
-                "Artist" -> songs.filter { it.artist == filterValue }
+                "Album" -> {
+                    val base = songs.filter { it.album == filterValue }
+                    if (parentArtistForAlbum != null) base.filter { it.artist == parentArtistForAlbum } else base
+                }
                 "Folder" -> songs.filter { File(it.path).parentFile?.name == filterValue }
                 "Genre" -> songs.filter { normalizeGenre(it.genre) == filterValue }
                 "Playlist" -> playlists.find { it.playlist.id == selectedPlaylistId }?.songs ?: emptyList()
@@ -206,8 +277,22 @@ fun LibraryScreen(
                 onAddToQueue = onAddToQueue,
                 onAddToPlaylist = onAddToPlaylist,
                 onDeleteSong = onDeleteSong,
-                onBack = { currentSubScreen = "Main" }
+                onPlaySelected = onPlayListInOrder,
+                onShuffleSelected = onShuffleList,
+                onAddMultipleToPlaylist = onAddMultipleToPlaylist,
+                onFavoriteSelected = onFavoriteMultiple,
+                onDeleteSelected = onDeleteMultiple,
+                onBack = {
+                    if (filterType == "Album" && parentArtistForAlbum != null) {
+                        filterType = "Artist"
+                        filterValue = parentArtistForAlbum
+                        parentArtistForAlbum = null
+                    } else {
+                        currentSubScreen = "Main"
+                    }
+                }
             )
+            }
         } else {
             Box(modifier = Modifier.fillMaxSize()) {
             Column(modifier = Modifier.fillMaxSize()) {
@@ -371,7 +456,12 @@ fun LibraryScreen(
                             onPlayNext = onPlayNext,
                             onAddToQueue = onAddToQueue,
                             onAddToPlaylist = onAddToPlaylist,
-                            onDeleteSong = onDeleteSong
+                            onDeleteSong = onDeleteSong,
+                            onPlaySelected = onPlayListInOrder,
+                            onShuffleSelected = onShuffleList,
+                            onAddMultipleToPlaylist = onAddMultipleToPlaylist,
+                            onFavoriteSelected = onFavoriteMultiple,
+                            onDeleteSelected = onDeleteMultiple
                         )
                         1 -> PlaylistsTabContent(
                             playlists = playlists,
@@ -387,7 +477,12 @@ fun LibraryScreen(
                         2 -> AlbumsScreen(
                             songs = displayedSongs,
                             showTopBar = false,
+                            favoriteAlbums = favoriteAlbums,
+                            onToggleFavoriteAlbum = onToggleFavoriteAlbum,
+                            onPlaySelectedAlbums = onPlayListInOrder,
+                            onShuffleSelectedAlbums = onShuffleList,
                             onAlbumClick = {
+                                parentArtistForAlbum = null
                                 filterType = "Album"
                                 filterValue = it
                                 currentSubScreen = "FilteredList"
@@ -397,7 +492,12 @@ fun LibraryScreen(
                         3 -> ArtistsScreen(
                             songs = displayedSongs,
                             showTopBar = false,
+                            favoriteArtists = favoriteArtists,
+                            onToggleFavoriteArtist = onToggleFavoriteArtist,
+                            onPlaySelectedArtists = onPlayListInOrder,
+                            onShuffleSelectedArtists = onShuffleList,
                             onArtistClick = {
+                                parentArtistForAlbum = null
                                 filterType = "Artist"
                                 filterValue = it
                                 currentSubScreen = "FilteredList"
@@ -425,25 +525,92 @@ fun LibraryScreen(
                             onBack = {}
                         )
                         6 -> {
-                            val favoriteSongs = remember(displayedSongs) { displayedSongs.filter { it.isFavorite } }
-                            MusicListScreen(
-                                songs = favoriteSongs,
-                                currentSong = currentSong,
-                                isPlaying = isPlaying,
-                                showTopBar = false,
-                                showMiniPlayer = false,
-                                showPlaybackHeader = true,
-                                isChristmasTheme = isChristmasTheme,
-                                onSongClick = { onPlayPlaylistSong(favoriteSongs, it) },
-                                onPlayAll = { onPlayListInOrder(favoriteSongs) },
-                                onShuffleAll = { onShuffleList(favoriteSongs) },
-                                onSongInfoClick = onSongInfoClick,
-                                onToggleFavorite = onToggleFavorite,
-                                onPlayNext = onPlayNext,
-                                onAddToQueue = onAddToQueue,
-                                onAddToPlaylist = onAddToPlaylist,
-                                onDeleteSong = onDeleteSong
-                            )
+                            Column(modifier = Modifier.fillMaxSize()) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    listOf("Canciones", "Artistas", "Álbumes").forEachIndexed { idx, label ->
+                                        val sel = favoritesTabFilter == idx
+                                        FilterChip(
+                                            selected = sel,
+                                            onClick = { favoritesTabFilter = idx },
+                                            label = { Text(label) },
+                                            shape = RoundedCornerShape(50)
+                                        )
+                                    }
+                                }
+                                when (favoritesTabFilter) {
+                                    0 -> {
+                                        val favoriteSongs = remember(displayedSongs) { displayedSongs.filter { it.isFavorite } }
+                                        MusicListScreen(
+                                            songs = favoriteSongs,
+                                            currentSong = currentSong,
+                                            isPlaying = isPlaying,
+                                            showTopBar = false,
+                                            showMiniPlayer = false,
+                                            showPlaybackHeader = true,
+                                            isChristmasTheme = isChristmasTheme,
+                                            onSongClick = { onPlayPlaylistSong(favoriteSongs, it) },
+                                            onPlayAll = { onPlayListInOrder(favoriteSongs) },
+                                            onShuffleAll = { onShuffleList(favoriteSongs) },
+                                            onSongInfoClick = onSongInfoClick,
+                                            onToggleFavorite = onToggleFavorite,
+                                            onPlayNext = onPlayNext,
+                                            onAddToQueue = onAddToQueue,
+                                            onAddToPlaylist = onAddToPlaylist,
+                                            onDeleteSong = onDeleteSong,
+                                            onPlaySelected = onPlayListInOrder,
+                                            onShuffleSelected = onShuffleList,
+                                            onAddMultipleToPlaylist = onAddMultipleToPlaylist,
+                                            onFavoriteSelected = onFavoriteMultiple,
+                                            onDeleteSelected = onDeleteMultiple
+                                        )
+                                    }
+                                    1 -> {
+                                        val favArtistSongs = remember(displayedSongs, favoriteArtists) {
+                                            displayedSongs.filter { it.artist in favoriteArtists }
+                                        }
+                                        ArtistsScreen(
+                                            songs = favArtistSongs,
+                                            showTopBar = false,
+                                            favoriteArtists = favoriteArtists,
+                                            onToggleFavoriteArtist = onToggleFavoriteArtist,
+                                            onPlaySelectedArtists = onPlayListInOrder,
+                                            onShuffleSelectedArtists = onShuffleList,
+                                            onArtistClick = {
+                                                parentArtistForAlbum = null
+                                                filterType = "Artist"
+                                                filterValue = it
+                                                currentSubScreen = "FilteredList"
+                                            },
+                                            onBack = {}
+                                        )
+                                    }
+                                    else -> {
+                                        val favAlbumSongs = remember(displayedSongs, favoriteAlbums) {
+                                            displayedSongs.filter { it.album in favoriteAlbums }
+                                        }
+                                        AlbumsScreen(
+                                            songs = favAlbumSongs,
+                                            showTopBar = false,
+                                            favoriteAlbums = favoriteAlbums,
+                                            onToggleFavoriteAlbum = onToggleFavoriteAlbum,
+                                            onPlaySelectedAlbums = onPlayListInOrder,
+                                            onShuffleSelectedAlbums = onShuffleList,
+                                            onAlbumClick = {
+                                                parentArtistForAlbum = null
+                                                filterType = "Album"
+                                                filterValue = it
+                                                currentSubScreen = "FilteredList"
+                                            },
+                                            onBack = {}
+                                        )
+                                    }
+                                }
+                            }
                         }
                         7 -> {
                             val recentSongs = remember(displayedSongs) {
@@ -465,7 +632,12 @@ fun LibraryScreen(
                                 onPlayNext = onPlayNext,
                                 onAddToQueue = onAddToQueue,
                                 onAddToPlaylist = onAddToPlaylist,
-                                onDeleteSong = onDeleteSong
+                                onDeleteSong = onDeleteSong,
+                                onPlaySelected = onPlayListInOrder,
+                                onShuffleSelected = onShuffleList,
+                                onAddMultipleToPlaylist = onAddMultipleToPlaylist,
+                                onFavoriteSelected = onFavoriteMultiple,
+                                onDeleteSelected = onDeleteMultiple
                             )
                         }
                     }
@@ -575,6 +747,206 @@ private fun PlaylistsTabContent(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ArtistDetailScreen(
+    artistName: String,
+    artistSongs: List<Song>,
+    artistAlbums: List<Triple<String, Song, Int>>,
+    isFavorite: Boolean,
+    currentSong: Song?,
+    isPlaying: Boolean,
+    currentPosition: Long,
+    totalDuration: Long,
+    isChristmasTheme: Boolean,
+    onBack: () -> Unit,
+    onToggleFavoriteArtist: () -> Unit,
+    onPlayAll: () -> Unit,
+    onShuffleAll: () -> Unit,
+    onAlbumClick: (String) -> Unit,
+    onSongClick: (Song) -> Unit,
+    onToggleFavorite: (Song) -> Unit,
+    onSongInfoClick: (Song) -> Unit,
+    onPlayNext: (Song) -> Unit,
+    onAddToQueue: (Song) -> Unit,
+    onAddToPlaylist: (Song) -> Unit,
+    onDeleteSong: (Song) -> Unit,
+    onMiniPlayerClick: () -> Unit,
+    onPlayPauseClick: () -> Unit,
+    onPreviousClick: () -> Unit,
+    onNextClick: () -> Unit
+) {
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(
+                        text = artistName,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Black)
+                    )
+                },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.Default.ArrowBack, contentDescription = "Volver")
+                    }
+                },
+                actions = {
+                    IconButton(onClick = onToggleFavoriteArtist) {
+                        Icon(
+                            imageVector = if (isFavorite) Icons.Default.Favorite else Icons.Outlined.FavoriteBorder,
+                            contentDescription = "Favorito",
+                            tint = if (isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground
+                        )
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                    titleContentColor = MaterialTheme.colorScheme.onBackground
+                )
+            )
+        },
+        containerColor = MaterialTheme.colorScheme.background
+    ) { padding ->
+        Box(
+            modifier = Modifier
+                .padding(padding)
+                .fillMaxSize()
+        ) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(bottom = 104.dp)
+            ) {
+                item {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Button(
+                            onClick = onPlayAll,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Reproducir", fontWeight = FontWeight.Bold)
+                        }
+                        OutlinedButton(
+                            onClick = onShuffleAll,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f))
+                        ) {
+                            Icon(Icons.Rounded.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Aleatorio", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+
+                if (artistAlbums.isNotEmpty()) {
+                    item {
+                        Text(
+                            text = "Álbumes (${artistAlbums.size})",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onBackground,
+                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp)
+                        )
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            items(artistAlbums, key = { it.first }) { (albumName, firstSong, count) ->
+                                val coverModel = rememberSongCoverModel(firstSong)
+                                Surface(
+                                    color = SurfaceLevel1,
+                                    shape = RoundedCornerShape(14.dp),
+                                    border = BorderStroke(1.dp, HairlineBorder),
+                                    modifier = Modifier
+                                        .width(136.dp)
+                                        .clickable { onAlbumClick(albumName) }
+                                ) {
+                                    Column(modifier = Modifier.padding(8.dp)) {
+                                        AsyncImage(
+                                            model = coverModel,
+                                            contentDescription = null,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .aspectRatio(1f)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(SurfaceGrey),
+                                            contentScale = ContentScale.Crop
+                                        )
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                        Text(
+                                            text = albumName,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "$count pistas",
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            fontSize = 11.sp
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    Text(
+                        text = "Canciones (${artistSongs.size})",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp)
+                    )
+                }
+
+                items(artistSongs, key = { it.id }) { song ->
+                    SongItem(
+                        song = song,
+                        isSelected = song.id == currentSong?.id,
+                        onClick = { onSongClick(song) },
+                        onToggleFavorite = { onToggleFavorite(song) },
+                        onInfoClick = { onSongInfoClick(song) },
+                        onPlayNextClick = { onPlayNext(song) },
+                        onAddToQueueClick = { onAddToQueue(song) },
+                        onAddToPlaylistClick = { onAddToPlaylist(song) },
+                        onDeleteClick = { onDeleteSong(song) }
+                    )
+                }
+            }
+
+            if (currentSong != null) {
+                val progress = if (totalDuration > 0L) {
+                    (currentPosition.toFloat() / totalDuration.toFloat()).coerceIn(0f, 1f)
+                } else 0f
+                MiniPlayer(
+                    song = currentSong,
+                    isPlaying = isPlaying,
+                    progress = progress,
+                    isChristmasTheme = isChristmasTheme,
+                    onPlayPauseClick = onPlayPauseClick,
+                    onPreviousClick = onPreviousClick,
+                    onNextClick = onNextClick,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(14.dp)
+                        .clickable { onMiniPlayerClick() }
+                )
             }
         }
     }

@@ -68,6 +68,12 @@ class MusicViewModel(
     private val _autoResumeHeadset = MutableStateFlow(repository.getAutoResumeHeadset())
     val autoResumeHeadset: StateFlow<Boolean> = _autoResumeHeadset.asStateFlow()
 
+    private val _favoriteArtists = MutableStateFlow(repository.getFavoriteArtists())
+    val favoriteArtists: StateFlow<Set<String>> = _favoriteArtists.asStateFlow()
+
+    private val _favoriteAlbums = MutableStateFlow(repository.getFavoriteAlbums())
+    val favoriteAlbums: StateFlow<Set<String>> = _favoriteAlbums.asStateFlow()
+
     private var unshuffledQueue: List<Song> = emptyList()
 
     private var hasRestoredPlayback = false
@@ -346,6 +352,43 @@ class MusicViewModel(
 
     fun onSearchQueryChange(newQuery: String) {
         _searchQuery.value = newQuery
+    }
+
+    fun toggleFavoriteArtist(artist: String) {
+        _favoriteArtists.value = repository.toggleFavoriteArtist(artist)
+    }
+
+    fun toggleFavoriteAlbum(album: String) {
+        _favoriteAlbums.value = repository.toggleFavoriteAlbum(album)
+    }
+
+    fun setSongsFavorite(songIds: List<Long>, favorite: Boolean) {
+        if (songIds.isEmpty()) return
+        viewModelScope.launch {
+            songIds.forEach { id -> repository.setFavorite(id, favorite) }
+        }
+        currentSong.value?.let { cur ->
+            if (cur.id in songIds) {
+                currentSong.value = cur.copy(isFavorite = favorite)
+            }
+        }
+    }
+
+    fun addSongsToPlaylist(playlistId: Long, songIds: List<Long>) {
+        if (songIds.isEmpty()) return
+        viewModelScope.launch {
+            songIds.forEach { id -> repository.addSongToPlaylist(playlistId, id) }
+        }
+    }
+
+    fun createPlaylistWithSongs(name: String, songIds: List<Long>) {
+        if (name.isBlank()) return
+        viewModelScope.launch {
+            val id = repository.createPlaylist(name)
+            if (id > 0L) {
+                songIds.forEach { songId -> repository.addSongToPlaylist(id, songId) }
+            }
+        }
     }
 
     fun toggleFavorite(song: Song) {

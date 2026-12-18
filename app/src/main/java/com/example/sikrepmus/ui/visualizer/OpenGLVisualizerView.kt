@@ -11,6 +11,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.sikrepmus.playback.AudioVisualizerBus
+import kotlinx.coroutines.delay
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
@@ -242,6 +243,17 @@ fun OpenGLMusicVisualizer(
         }
     }
 
+    LaunchedEffect(glSurfaceView) {
+        val view = glSurfaceView ?: return@LaunchedEffect
+        delay(120)
+        view.onResume()
+        view.requestLayout()
+        view.requestRender()
+        delay(280)
+        view.requestLayout()
+        view.requestRender()
+    }
+
     AndroidView(
         modifier = modifier,
         factory = { context ->
@@ -252,8 +264,10 @@ fun OpenGLMusicVisualizer(
             renderer.setShowPcmWave(showPcmWave)
             GLSurfaceView(context).apply {
                 setEGLContextClientVersion(2)
+                preserveEGLContextOnPause = true
                 setRenderer(renderer)
                 renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
+                onResume()
                 glSurfaceView = this
             }
         },
