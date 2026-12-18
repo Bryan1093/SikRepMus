@@ -88,6 +88,12 @@ class MusicRepository(
         settingsPrefs.edit().putInt("last_library_tab", tabIndex).apply()
     }
 
+    fun getAutoResumeHeadset(): Boolean = settingsPrefs.getBoolean("auto_resume_headset", true)
+
+    fun setAutoResumeHeadset(enabled: Boolean) {
+        settingsPrefs.edit().putBoolean("auto_resume_headset", enabled).apply()
+    }
+
     fun getPlaylistsFlow(): Flow<List<PlaylistEntity>> {
         return playlistDao?.getAllPlaylists() ?: flowOf(emptyList())
     }

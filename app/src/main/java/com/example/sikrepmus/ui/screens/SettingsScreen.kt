@@ -60,6 +60,7 @@ fun SettingsScreen(
     val songs by viewModel.songs.collectAsState()
     val minDurationSec by viewModel.minDurationSec.collectAsState()
     val hideLongTracks by viewModel.hideLongTracks.collectAsState()
+    val autoResumeHeadset by viewModel.autoResumeHeadset.collectAsState()
     val excludedFolders by viewModel.excludedFolders.collectAsState()
     val activeTheme by AppThemeManager.theme.collectAsState()
     val isPro by ProManager.isPro.collectAsState()
@@ -495,6 +496,36 @@ fun SettingsScreen(
                             Switch(
                                 checked = hideLongTracks,
                                 onCheckedChange = { viewModel.setHideLongTracks(it) }
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Surface(
+                        color = SurfaceLevel1,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, HairlineBorder),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Reanudar al conectar audífonos",
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = "Continúa la música automáticamente al volver a conectar cable o Bluetooth.",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 11.sp
+                                )
+                            }
+                            Switch(
+                                checked = autoResumeHeadset,
+                                onCheckedChange = { viewModel.setAutoResumeHeadset(it) }
                             )
                         }
                     }

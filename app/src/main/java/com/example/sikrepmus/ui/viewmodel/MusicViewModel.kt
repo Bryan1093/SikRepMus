@@ -65,6 +65,11 @@ class MusicViewModel(
     private val _excludedFolders = MutableStateFlow(repository.getExcludedFolders())
     val excludedFolders: StateFlow<Set<String>> = _excludedFolders.asStateFlow()
 
+    private val _autoResumeHeadset = MutableStateFlow(repository.getAutoResumeHeadset())
+    val autoResumeHeadset: StateFlow<Boolean> = _autoResumeHeadset.asStateFlow()
+
+    private var unshuffledQueue: List<Song> = emptyList()
+
     private var hasRestoredPlayback = false
 
     private val _queue = MutableStateFlow<List<Song>>(emptyList())
@@ -184,16 +189,11 @@ class MusicViewModel(
                     updateDuration()
                 }
 
-                override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
-                    isShuffleModeEnabled.value = shuffleModeEnabled
-                }
-
                 override fun onRepeatModeChanged(newRepeatMode: Int) {
                     repeatMode.intValue = newRepeatMode
                 }
             })
             // Sync initial state
-            isShuffleModeEnabled.value = mediaController?.shuffleModeEnabled ?: false
             repeatMode.intValue = mediaController?.repeatMode ?: Player.REPEAT_MODE_OFF
             tryRestorePlayback()
         }, MoreExecutors.directExecutor())
@@ -279,7 +279,58 @@ class MusicViewModel(
 
     fun toggleShuffle() {
         val controller = mediaController ?: return
-        controller.shuffleModeEnabled = !controller.shuffleModeEnabled
+        val nextShuffle = !isShuffleModeEnabled.value
+        isShuffleModeEnabled.value = nextShuffle
+        controller.shuffleModeEnabled = false
+
+        val currentList = _queue.value
+        if (currentList.isEmpty()) return
+        val cur = currentSong.value ?: currentList.firstOrNull() ?: return
+        val curIdx = controller.currentMediaItemIndex
+
+        if (nextShuffle) {
+            unshuffledQueue = currentList
+            val rest = currentList.filter { it.id != cur.id }.shuffled()
+            val newQueue = listOf(cur) + rest
+            if (curIdx in 0 until controller.mediaItemCount) {
+                if (curIdx + 1 < controller.mediaItemCount) {
+                    controller.removeMediaItems(curIdx + 1, controller.mediaItemCount)
+                }
+                if (curIdx > 0) {
+                    controller.removeMediaItems(0, curIdx)
+                }
+                if (rest.isNotEmpty()) {
+                    controller.addMediaItems(rest.map { it.toMediaItem() })
+                }
+            }
+            _queue.value = newQueue
+            persistCurrentPlayback()
+        } else {
+            val baseList = if (unshuffledQueue.isNotEmpty() && unshuffledQueue.any { it.id == cur.id }) {
+                unshuffledQueue
+            } else {
+                currentList
+            }
+            val targetIdx = baseList.indexOfFirst { it.id == cur.id }.coerceAtLeast(0)
+            if (curIdx in 0 until controller.mediaItemCount) {
+                if (curIdx + 1 < controller.mediaItemCount) {
+                    controller.removeMediaItems(curIdx + 1, controller.mediaItemCount)
+                }
+                if (curIdx > 0) {
+                    controller.removeMediaItems(0, curIdx)
+                }
+                val before = baseList.subList(0, targetIdx).map { it.toMediaItem() }
+                val after = baseList.subList(targetIdx + 1, baseList.size).map { it.toMediaItem() }
+                if (before.isNotEmpty()) {
+                    controller.addMediaItems(0, before)
+                }
+                if (after.isNotEmpty()) {
+                    controller.addMediaItems(after)
+                }
+            }
+            _queue.value = baseList
+            persistCurrentPlayback()
+        }
     }
 
     fun toggleRepeatMode() {
@@ -343,6 +394,11 @@ class MusicViewModel(
 
     fun setLastLibraryTab(tabIndex: Int) {
         repository.setLastLibraryTab(tabIndex)
+    }
+
+    fun setAutoResumeHeadset(enabled: Boolean) {
+        _autoResumeHeadset.value = enabled
+        repository.setAutoResumeHeadset(enabled)
     }
 
     fun createPlaylist(name: String, initialSongId: Long? = null) {
@@ -410,27 +466,50 @@ class MusicViewModel(
 
     fun shuffleList(list: List<Song>) {
         if (list.isEmpty()) return
-        playSongList(list, list.random(), shuffle = true)
+        unshuffledQueue = list
+        val shuffled = list.shuffled()
+        playSongListInternal(shuffled, shuffled.first(), shuffle = true, keepUnshuffled = true)
     }
 
     fun playSongList(list: List<Song>, startSong: Song, shuffle: Boolean? = null) {
+        playSongListInternal(list, startSong, shuffle, keepUnshuffled = false)
+    }
+
+    private fun playSongListInternal(
+        list: List<Song>,
+        startSong: Song,
+        shuffle: Boolean? = null,
+        keepUnshuffled: Boolean = false
+    ) {
         val controller = mediaController ?: return
         val effectiveList = if (list.contains(startSong)) list else listOf(startSong)
-        val mediaItems = effectiveList.map { it.toMediaItem() }
+        val useShuffle = shuffle ?: isShuffleModeEnabled.value
+        isShuffleModeEnabled.value = useShuffle
+        controller.shuffleModeEnabled = false
 
-        if (shuffle != null) {
-            controller.shuffleModeEnabled = shuffle
-            isShuffleModeEnabled.value = shuffle
+        val finalQueue = if (useShuffle) {
+            if (!keepUnshuffled) {
+                unshuffledQueue = effectiveList
+                listOf(startSong) + effectiveList.filter { it.id != startSong.id }.shuffled()
+            } else {
+                effectiveList
+            }
+        } else {
+            unshuffledQueue = effectiveList
+            effectiveList
         }
-        controller.setMediaItems(mediaItems)
-        val index = effectiveList.indexOf(startSong).coerceAtLeast(0)
+
+        val index = finalQueue.indexOfFirst { it.id == startSong.id }.coerceAtLeast(0)
+        controller.setMediaItems(finalQueue.map { it.toMediaItem() })
         controller.seekTo(index, 0)
         controller.prepare()
         controller.play()
 
         currentSong.value = startSong
+        currentPosition.longValue = 0L
         totalDuration.longValue = startSong.duration
-        _queue.value = effectiveList
+        _queue.value = finalQueue
+        persistCurrentPlayback()
         viewModelScope.launch {
             repository.recordPlay(startSong.id)
         }
@@ -563,6 +642,7 @@ class MusicViewModel(
     }
 
     override fun onCleared() {
+        persistCurrentPlayback()
         super.onCleared()
         controllerFuture?.let { MediaController.releaseFuture(it) }
     }
