@@ -57,7 +57,7 @@ class PlaybackService : MediaSessionService() {
         override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
             if (removedDevices.any { isExternalHeadsetDevice(it) }) {
                 if (::player.isInitialized &&
-                    (player.isPlaying || (wasPlayingBeforePause && System.currentTimeMillis() - lastPausedAtMs < 3000L))
+                    (player.isPlaying || (wasPlayingBeforePause && System.currentTimeMillis() - lastPausedAtMs < 30_000L))
                 ) {
                     pausedByHeadsetDisconnect = true
                 }
@@ -68,7 +68,9 @@ class PlaybackService : MediaSessionService() {
             if (addedDevices.any { isExternalHeadsetDevice(it) }) {
                 val autoResume = getSharedPreferences("sikrepmus_settings", Context.MODE_PRIVATE)
                     .getBoolean("auto_resume_headset", true)
-                if (autoResume && pausedByHeadsetDisconnect && ::player.isInitialized && player.mediaItemCount > 0 && !player.isPlaying) {
+                val isIdleAudio = (audioManager?.mode ?: AudioManager.MODE_NORMAL) == AudioManager.MODE_NORMAL &&
+                    audioManager?.isMusicActive != true
+                if (autoResume && isIdleAudio && pausedByHeadsetDisconnect && ::player.isInitialized && player.mediaItemCount > 0 && !player.isPlaying) {
                     pausedByHeadsetDisconnect = false
                     player.play()
                 }
