@@ -32,10 +32,10 @@ enum class CoverSwipeAnimation(val id: String, val label: String, val isPro: Boo
 
 enum class ProgressBarStyle(val id: String, val label: String, val isPro: Boolean) {
     CLASSIC("classic", "Clásica", false),
-    HIFI_BARS("hifi_bars", "Barras Hi-Fi", true),
+    HIFI_BARS("hifi_bars", "Barras", true),
     SQUIGGLY("squiggly", "Ondulada", true),
     NEON_GLOW("neon_glow", "Neón Glow", true),
-    LED_HIFI("led_hifi", "LED Hi-Fi", true)
+    LED_HIFI("led_hifi", "LED", true)
 }
 
 enum class AppFontSize(val id: String, val label: String, val scale: Float) {
