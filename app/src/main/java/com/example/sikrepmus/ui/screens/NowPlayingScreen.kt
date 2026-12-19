@@ -47,6 +47,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -66,6 +69,7 @@ import androidx.media3.common.Player
 import coil.compose.AsyncImage
 import com.example.sikrepmus.data.model.Song
 import com.example.sikrepmus.data.repository.CoverSwipeAnimation
+import com.example.sikrepmus.data.repository.ProgressBarStyle
 import com.example.sikrepmus.playback.AudioVisualizerBus
 import com.example.sikrepmus.playback.VisualizerData
 import com.example.sikrepmus.ui.components.MusicVisualizer
@@ -187,14 +191,18 @@ fun NowPlayingScreen(
     onAddToPlaylist: () -> Unit = {},
     onOpenEqualizer: () -> Unit = {},
     coverSwipeAnimation: CoverSwipeAnimation = CoverSwipeAnimation.DESCENSO,
+    progressBarStyle: ProgressBarStyle = ProgressBarStyle.CLASSIC,
     bassHapticsEnabled: Boolean = false,
     onOptionClick: (String) -> Unit
 ) {
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
+    val effectiveSwipeAnim = if (coverSwipeAnimation.isPro && !isPro) CoverSwipeAnimation.DESCENSO else coverSwipeAnimation
+    val effectiveProgressStyle = if (progressBarStyle.isPro && !isPro) ProgressBarStyle.CLASSIC else progressBarStyle
+    val effectiveBassHaptics = bassHapticsEnabled && isPro
 
-    LaunchedEffect(bassHapticsEnabled, isPlaying) {
-        if (!bassHapticsEnabled || !isPlaying) return@LaunchedEffect
+    LaunchedEffect(effectiveBassHaptics, isPlaying) {
+        if (!effectiveBassHaptics || !isPlaying) return@LaunchedEffect
         val vibrator = runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
@@ -354,8 +362,6 @@ fun NowPlayingScreen(
             ) {
                 if (isImmersiveVisuals) {
                     isImmersiveVisuals = false
-                } else if (!isPro) {
-                    onRequirePro()
                 } else {
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     isImmersiveVisuals = true
@@ -640,7 +646,7 @@ fun NowPlayingScreen(
                             .fillMaxSize(if (ringMode != null) 0.66f else 1f)
                             .graphicsLayer {
                                 val absX = kotlin.math.abs(animatedOffsetX)
-                                when (coverSwipeAnimation) {
+                                when (effectiveSwipeAnim) {
                                     CoverSwipeAnimation.DESLIZAR -> {
                                         scaleX = albumScale
                                         scaleY = albumScale
@@ -838,10 +844,12 @@ fun NowPlayingScreen(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Waveform SeekBar with Tabular Mono Timers
+                // Audiophile Progress Bar with Tabular Mono Timers
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    WaveformSeekBar(
+                    AudiophileProgressBar(
                         songId = song.id,
+                        style = effectiveProgressStyle,
+                        isPlaying = isPlaying,
                         currentPosition = displayPosition,
                         totalDuration = totalDuration,
                         isDragging = isDragging,
@@ -2352,8 +2360,10 @@ fun NowPlayingScreen(
 }
 
 @Composable
-private fun WaveformSeekBar(
+private fun AudiophileProgressBar(
     songId: Long,
+    style: ProgressBarStyle,
+    isPlaying: Boolean,
     currentPosition: Long,
     totalDuration: Long,
     isDragging: Boolean,
@@ -2370,6 +2380,20 @@ private fun WaveformSeekBar(
             (0.24f + rnd.nextFloat() * 0.76f) * env
         }
     }
+    val squigglePath = remember { Path() }
+    var wavePhase by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(style, isPlaying) {
+        if (style != ProgressBarStyle.SQUIGGLY || !isPlaying) return@LaunchedEffect
+        var lastNs = System.nanoTime()
+        while (true) {
+            withFrameNanos { now ->
+                val dt = ((now - lastNs) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+                lastNs = now
+                wavePhase = (wavePhase + dt * 5.5f) % 628.3f
+            }
+        }
+    }
+
     val safeDuration = totalDuration.coerceAtLeast(1L)
     val fraction = (currentPosition.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
 
@@ -2427,40 +2451,165 @@ private fun WaveformSeekBar(
                     )
                 }
         ) {
-            val slotW = size.width / barsCount
-            val barW = (slotW * 0.56f).coerceIn(3f, 8f)
-            val corner = CornerRadius(barW / 2f, barW / 2f)
-            val maxH = size.height * 0.86f
             val centerY = size.height * 0.5f
             val playheadX = fraction * size.width
 
-            for (i in 0 until barsCount) {
-                val barCenterX = (i + 0.5f) * slotW
-                val h = (barHeights[i] * maxH).coerceAtLeast(4f)
-                val isPlayed = barCenterX <= playheadX
-                val barColor = if (isPlayed) accentColor else Color.White.copy(alpha = 0.22f)
-                drawRoundRect(
-                    color = barColor,
-                    topLeft = Offset(barCenterX - barW / 2f, centerY - h / 2f),
-                    size = Size(barW, h),
-                    cornerRadius = corner
-                )
-            }
+            when (style) {
+                ProgressBarStyle.CLASSIC -> {
+                    val trackH = 4.dp.toPx()
+                    drawRoundRect(
+                        color = Color.White.copy(alpha = 0.18f),
+                        topLeft = Offset(0f, centerY - trackH / 2f),
+                        size = Size(size.width, trackH),
+                        cornerRadius = CornerRadius(trackH / 2f, trackH / 2f)
+                    )
+                    if (playheadX > 0f) {
+                        drawRoundRect(
+                            color = accentColor,
+                            topLeft = Offset(0f, centerY - trackH / 2f),
+                            size = Size(playheadX, trackH),
+                            cornerRadius = CornerRadius(trackH / 2f, trackH / 2f)
+                        )
+                    }
+                    drawCircle(
+                        color = Color.White,
+                        radius = (if (isDragging) 9.dp else 6.5.dp).toPx(),
+                        center = Offset(playheadX, centerY)
+                    )
+                }
 
-            // Glowing playhead needle
-            val needleW = 3.5.dp.toPx()
-            drawRoundRect(
-                color = accentColor.copy(alpha = 0.35f),
-                topLeft = Offset(playheadX - needleW, 0f),
-                size = Size(needleW * 2f, size.height),
-                cornerRadius = CornerRadius(needleW, needleW)
-            )
-            drawRoundRect(
-                color = Color.White,
-                topLeft = Offset(playheadX - needleW / 2f, 2f),
-                size = Size(needleW, size.height - 4f),
-                cornerRadius = CornerRadius(needleW / 2f, needleW / 2f)
-            )
+                ProgressBarStyle.HIFI_BARS -> {
+                    val slotW = size.width / barsCount
+                    val barW = (slotW * 0.56f).coerceIn(3f, 8f)
+                    val corner = CornerRadius(barW / 2f, barW / 2f)
+                    val maxH = size.height * 0.86f
+
+                    for (i in 0 until barsCount) {
+                        val barCenterX = (i + 0.5f) * slotW
+                        val h = (barHeights[i] * maxH).coerceAtLeast(4f)
+                        val isPlayed = barCenterX <= playheadX
+                        drawRoundRect(
+                            color = if (isPlayed) accentColor else Color.White.copy(alpha = 0.22f),
+                            topLeft = Offset(barCenterX - barW / 2f, centerY - h / 2f),
+                            size = Size(barW, h),
+                            cornerRadius = corner
+                        )
+                    }
+
+                    val needleW = 3.5.dp.toPx()
+                    drawRoundRect(
+                        color = accentColor.copy(alpha = 0.35f),
+                        topLeft = Offset(playheadX - needleW, 0f),
+                        size = Size(needleW * 2f, size.height),
+                        cornerRadius = CornerRadius(needleW, needleW)
+                    )
+                    drawRoundRect(
+                        color = Color.White,
+                        topLeft = Offset(playheadX - needleW / 2f, 2f),
+                        size = Size(needleW, size.height - 4f),
+                        cornerRadius = CornerRadius(needleW / 2f, needleW / 2f)
+                    )
+                }
+
+                ProgressBarStyle.SQUIGGLY -> {
+                    val trackH = 3.dp.toPx()
+                    drawLine(
+                        color = Color.White.copy(alpha = 0.20f),
+                        start = Offset(playheadX, centerY),
+                        end = Offset(size.width, centerY),
+                        strokeWidth = trackH,
+                        cap = StrokeCap.Round
+                    )
+                    if (playheadX > 2f) {
+                        val amp = if (isPlaying) 5.dp.toPx() else 0.8.dp.toPx()
+                        val freq = 0.14f
+                        squigglePath.reset()
+                        squigglePath.moveTo(0f, centerY)
+                        var x = 0f
+                        val step = 6f
+                        while (x <= playheadX) {
+                            val y = centerY + kotlin.math.sin(x * freq - wavePhase) * amp
+                            squigglePath.lineTo(x, y)
+                            x += step
+                        }
+                        drawPath(
+                            path = squigglePath,
+                            color = accentColor,
+                            style = Stroke(width = 3.5.dp.toPx(), cap = StrokeCap.Round)
+                        )
+                    }
+                    val thumbW = 4.dp.toPx()
+                    val thumbH = 18.dp.toPx()
+                    drawRoundRect(
+                        color = Color.White,
+                        topLeft = Offset(playheadX - thumbW / 2f, centerY - thumbH / 2f),
+                        size = Size(thumbW, thumbH),
+                        cornerRadius = CornerRadius(thumbW / 2f, thumbW / 2f)
+                    )
+                }
+
+                ProgressBarStyle.NEON_GLOW -> {
+                    val trackH = 5.dp.toPx()
+                    drawRoundRect(
+                        color = Color.White.copy(alpha = 0.14f),
+                        topLeft = Offset(0f, centerY - trackH / 2f),
+                        size = Size(size.width, trackH),
+                        cornerRadius = CornerRadius(trackH / 2f, trackH / 2f)
+                    )
+                    if (playheadX > 0f) {
+                        drawRoundRect(
+                            color = accentColor.copy(alpha = 0.30f),
+                            topLeft = Offset(0f, centerY - trackH * 1.6f),
+                            size = Size(playheadX, trackH * 3.2f),
+                            cornerRadius = CornerRadius(trackH * 1.6f, trackH * 1.6f)
+                        )
+                        drawRoundRect(
+                            brush = Brush.horizontalGradient(
+                                colors = listOf(accentColor.copy(alpha = 0.7f), Color.White)
+                            ),
+                            topLeft = Offset(0f, centerY - trackH / 2f),
+                            size = Size(playheadX, trackH),
+                            cornerRadius = CornerRadius(trackH / 2f, trackH / 2f)
+                        )
+                    }
+                    drawCircle(
+                        color = accentColor.copy(alpha = 0.4f),
+                        radius = (if (isDragging) 14.dp else 11.dp).toPx(),
+                        center = Offset(playheadX, centerY)
+                    )
+                    drawCircle(
+                        color = Color.White,
+                        radius = (if (isDragging) 8.dp else 6.dp).toPx(),
+                        center = Offset(playheadX, centerY)
+                    )
+                }
+
+                ProgressBarStyle.LED_HIFI -> {
+                    val segs = 28
+                    val slotW = size.width / segs
+                    val segW = slotW * 0.68f
+                    val segH = 12.dp.toPx()
+                    val corner = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+                    for (i in 0 until segs) {
+                        val cx = (i + 0.5f) * slotW
+                        val active = cx <= playheadX
+                        if (active) {
+                            drawRoundRect(
+                                color = accentColor.copy(alpha = 0.28f),
+                                topLeft = Offset(cx - segW * 0.6f, centerY - segH * 0.65f),
+                                size = Size(segW * 1.2f, segH * 1.3f),
+                                cornerRadius = corner
+                            )
+                        }
+                        drawRoundRect(
+                            color = if (active) accentColor else Color.White.copy(alpha = 0.16f),
+                            topLeft = Offset(cx - segW / 2f, centerY - segH / 2f),
+                            size = Size(segW, segH),
+                            cornerRadius = corner
+                        )
+                    }
+                }
+            }
         }
     }
 }

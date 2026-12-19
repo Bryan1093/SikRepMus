@@ -225,18 +225,26 @@ fun EqualizerScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "Perfil por dispositivo (${state.activeDevice.label})",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Perfil por dispositivo (${state.activeDevice.label})",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        if (!isPro) {
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Icon(Icons.Rounded.Lock, contentDescription = "Pro", tint = primary, modifier = Modifier.size(13.dp))
+                        }
+                    }
                     Switch(
-                        checked = state.perDeviceProfilesEnabled,
-                        onCheckedChange = { AudioEffectsHolder.setPerDeviceProfilesEnabled(it) }
+                        checked = isPro && state.perDeviceProfilesEnabled,
+                        onCheckedChange = {
+                            if (!isPro) onRequirePro() else AudioEffectsHolder.setPerDeviceProfilesEnabled(it)
+                        }
                     )
                 }
-                if (state.perDeviceProfilesEnabled) {
+                if (isPro && state.perDeviceProfilesEnabled) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)

@@ -170,17 +170,26 @@ fun AnilloEspectro(
                     val trazo = trazos[capa]
                     trazo.reset()
                     val esPrincipal = capa == 0
-                    val desfase = capa * 0.55f
-                    val amplitudCapa = alcanceMax * (1f - capa * 0.18f)
-                    val radioCapa = radioBase + capa * (alcanceMax * 0.06f)
+                    val desfase = capa * 0.62f
+                    val bandOffset = capa * 2
+                    val amplitudCapa = when (capa) {
+                        2 -> alcanceMax * 1.0f
+                        1 -> alcanceMax * 0.88f
+                        else -> alcanceMax * 0.74f
+                    }
+                    val radioCapa = when (capa) {
+                        2 -> radioBase + alcanceMax * 0.16f
+                        1 -> radioBase + alcanceMax * 0.08f
+                        else -> radioBase
+                    }
 
                     for (p in 0 until totalPuntos) {
                         val simetrico = if (p < medioPuntos) p else (totalPuntos - 1 - p)
-                        val bandaIdx = ((simetrico.toFloat() / medioPuntos.toFloat()) * 31f).toInt().coerceIn(0, 31)
+                        val bandaIdx = (((simetrico.toFloat() / medioPuntos.toFloat()) * 31f).toInt() + bandOffset).coerceIn(0, 31)
                         val energia = bandasFiltradas[bandaIdx]
                         val respiracion = sin(simetrico * 0.28f + fase.floatValue * 1.4f - desfase) * (0.014f + energia * 0.028f)
-                        val desplazamiento = (energia * amplitudCapa * 0.86f + respiracion * radioBase).coerceIn(0f, espacioDisponible)
-                        val radio = radioCapa + desplazamiento
+                        val desplazamiento = (energia * amplitudCapa * 0.84f + respiracion * radioBase).coerceIn(0f, espacioDisponible)
+                        val radio = (radioCapa + desplazamiento).coerceAtMost(radioBase + espacioDisponible)
                         val angulo = (p.toFloat() / totalPuntos.toFloat()) * (2.0 * PI).toFloat() - (PI / 2.0).toFloat()
                         puntosX[p] = centro.x + cos(angulo) * radio
                         puntosY[p] = centro.y + sin(angulo) * radio
@@ -200,25 +209,25 @@ fun AnilloEspectro(
                     if (esPrincipal) {
                         drawPath(
                             path = trazo,
-                            color = colorAcento.copy(alpha = 0.14f + gravesSuaves.floatValue * 0.08f),
+                            color = colorAcento.copy(alpha = 0.11f + gravesSuaves.floatValue * 0.07f),
                             style = Fill
                         )
                         drawPath(
                             path = trazo,
-                            color = tonos.third.copy(alpha = 0.24f),
-                            style = Stroke(width = 14f, cap = StrokeCap.Round)
+                            color = tonos.third.copy(alpha = 0.20f),
+                            style = Stroke(width = 9.5f, cap = StrokeCap.Round)
                         )
                         drawPath(
                             path = trazo,
                             brush = brochaPrincipal,
-                            style = Stroke(width = 6f, cap = StrokeCap.Round)
+                            style = Stroke(width = 5.5f, cap = StrokeCap.Round)
                         )
                     } else {
                         val colorSec = if (capa == 1) tonos.first else tonos.second
                         drawPath(
                             path = trazo,
-                            color = colorSec.copy(alpha = if (capa == 1) 0.42f else 0.24f),
-                            style = Stroke(width = if (capa == 1) 3.2f else 2.2f, cap = StrokeCap.Round)
+                            color = colorSec.copy(alpha = if (capa == 1) 0.58f else 0.36f),
+                            style = Stroke(width = if (capa == 1) 3.8f else 2.8f, cap = StrokeCap.Round)
                         )
                     }
                 }

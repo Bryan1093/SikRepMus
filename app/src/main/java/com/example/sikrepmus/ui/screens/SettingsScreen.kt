@@ -42,6 +42,7 @@ import com.example.sikrepmus.billing.ProManager
 import com.example.sikrepmus.data.local.entities.FolderEntity
 import com.example.sikrepmus.data.repository.AppFontSize
 import com.example.sikrepmus.data.repository.CoverSwipeAnimation
+import com.example.sikrepmus.data.repository.ProgressBarStyle
 import com.example.sikrepmus.ui.theme.AppThemeManager
 import com.example.sikrepmus.ui.theme.AppVisualTheme
 import com.example.sikrepmus.ui.theme.HairlineBorder
@@ -69,6 +70,7 @@ fun SettingsScreen(
     val openPlayerOnSelect by viewModel.openPlayerOnSelect.collectAsState()
     val bassHapticsEnabled by viewModel.bassHapticsEnabled.collectAsState()
     val coverSwipeAnimation by viewModel.coverSwipeAnimation.collectAsState()
+    val progressBarStyle by viewModel.progressBarStyle.collectAsState()
     val appFontSize by viewModel.appFontSize.collectAsState()
     val excludedFolders by viewModel.excludedFolders.collectAsState()
     val activeTheme by AppThemeManager.theme.collectAsState()
@@ -580,12 +582,23 @@ fun SettingsScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Vibración reactiva a los graves",
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = "Vibración reactiva a los graves",
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    if (!isPro) {
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Icon(
+                                            Icons.Rounded.Lock,
+                                            contentDescription = "Pro",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
+                                }
                                 Text(
                                     text = "Pulso háptico sutil al ritmo del bajo mientras escuchás música.",
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -593,14 +606,51 @@ fun SettingsScreen(
                                 )
                             }
                             Switch(
-                                checked = bassHapticsEnabled,
+                                checked = isPro && bassHapticsEnabled,
                                 onCheckedChange = { enabled ->
-                                    viewModel.setBassHapticsEnabled(enabled)
-                                    if (enabled) {
-                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    if (!isPro) {
+                                        onOpenProUpgrade()
+                                    } else {
+                                        viewModel.setBassHapticsEnabled(enabled)
+                                        if (enabled) {
+                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        }
                                     }
                                 }
                             )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Surface(
+                        color = SurfaceLevel1,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, HairlineBorder),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                            Text(
+                                text = "Barra de progreso",
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(ProgressBarStyle.entries) { style ->
+                                    val locked = style.isPro && !isPro
+                                    FilterChip(
+                                        selected = !locked && progressBarStyle == style,
+                                        onClick = {
+                                            if (locked) onOpenProUpgrade() else viewModel.setProgressBarStyle(style)
+                                        },
+                                        leadingIcon = if (locked) {
+                                            { Icon(Icons.Rounded.Lock, contentDescription = "Pro", modifier = Modifier.size(13.dp)) }
+                                        } else null,
+                                        label = { Text(style.label, fontSize = 11.sp) },
+                                        shape = RoundedCornerShape(50)
+                                    )
+                                }
+                            }
                         }
                     }
                     Spacer(modifier = Modifier.height(10.dp))
@@ -620,9 +670,15 @@ fun SettingsScreen(
                             Spacer(modifier = Modifier.height(6.dp))
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 items(CoverSwipeAnimation.entries) { anim ->
+                                    val locked = anim.isPro && !isPro
                                     FilterChip(
-                                        selected = coverSwipeAnimation == anim,
-                                        onClick = { viewModel.setCoverSwipeAnimation(anim) },
+                                        selected = !locked && coverSwipeAnimation == anim,
+                                        onClick = {
+                                            if (locked) onOpenProUpgrade() else viewModel.setCoverSwipeAnimation(anim)
+                                        },
+                                        leadingIcon = if (locked) {
+                                            { Icon(Icons.Rounded.Lock, contentDescription = "Pro", modifier = Modifier.size(13.dp)) }
+                                        } else null,
                                         label = { Text(anim.label, fontSize = 11.sp) },
                                         shape = RoundedCornerShape(50)
                                     )

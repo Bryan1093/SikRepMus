@@ -22,10 +22,10 @@ const val PRO_PRODUCT_ID = "sikrepmus_pro_unlocker"
 
 enum class ProFeature(val title: String, val subtitle: String) {
     PARAMETRIC_EQ("EQ Paramétrico + Curva en Vivo", "Frecuencia libre, Factor Q y filtros Shelf"),
-    TONE_HIFI("Modo Amplificador Hi-Fi", "Perillas analógicas Graves/Agudos, Balance L/R y Mono"),
+    TONE_HIFI("Modo Amplificador Hi-Fi + Perfiles por Dispositivo", "Perillas Graves/Agudos, Balance, Mono y perfil Parlante/Cable/BT"),
     PRO_PRESETS("+42 Presets Audiófilos (52 en total)", "Perfiles por género, auricular, estudio y ambiente"),
-    PRO_VISUALIZERS("+50 Efectos Visuales GPU (62 en total)", "Shaders OpenGL ES con estelas y onda PCM + Pantalla Completa"),
-    SEASONAL_THEMES("Temas Estacionales Exclusivos", "Modo Navidad 🎄 con nieve, guirnaldas y gorro")
+    PRO_VISUALIZERS("+50 Efectos Visuales GPU y Anillo de Espectro", "Shaders OpenGL ES + Anillo circular (Barras, Ondas, Puntos, Expansivas)"),
+    CUSTOM_PLAYER("Personalización Pro y Temas Estacionales", "4 barras de progreso Pro, animaciones de portada, vibración en graves y temas")
 }
 
 object ProManager {

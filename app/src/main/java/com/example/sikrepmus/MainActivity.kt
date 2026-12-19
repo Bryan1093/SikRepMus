@@ -95,6 +95,7 @@ class MainActivity : ComponentActivity() {
             val isPro by ProManager.isPro.collectAsState()
             val appFontSize by viewModel.appFontSize.collectAsState()
             val coverSwipeAnimation by viewModel.coverSwipeAnimation.collectAsState()
+            val progressBarStyle by viewModel.progressBarStyle.collectAsState()
             val bassHapticsEnabled by viewModel.bassHapticsEnabled.collectAsState()
             val baseDensity = LocalDensity.current
             var showProUpgrade by remember { mutableStateOf(false) }
@@ -586,6 +587,7 @@ class MainActivity : ComponentActivity() {
                                     selectedTab = 1
                                 },
                                 coverSwipeAnimation = coverSwipeAnimation,
+                                progressBarStyle = progressBarStyle,
                                 bassHapticsEnabled = bassHapticsEnabled,
                                 onOptionClick = { option ->
                                     when (option) {

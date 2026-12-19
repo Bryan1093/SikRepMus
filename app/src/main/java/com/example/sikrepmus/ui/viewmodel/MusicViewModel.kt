@@ -21,6 +21,7 @@ import com.example.sikrepmus.data.model.Song
 import com.example.sikrepmus.data.repository.AppFontSize
 import com.example.sikrepmus.data.repository.CoverSwipeAnimation
 import com.example.sikrepmus.data.repository.MusicRepository
+import com.example.sikrepmus.data.repository.ProgressBarStyle
 import com.example.sikrepmus.playback.PlaybackService
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
@@ -84,6 +85,9 @@ class MusicViewModel(
 
     private val _appFontSize = MutableStateFlow(repository.getAppFontSize())
     val appFontSize: StateFlow<AppFontSize> = _appFontSize.asStateFlow()
+
+    private val _progressBarStyle = MutableStateFlow(repository.getProgressBarStyle())
+    val progressBarStyle: StateFlow<ProgressBarStyle> = _progressBarStyle.asStateFlow()
 
     private val _playbackEventMessage = MutableSharedFlow<String>(extraBufferCapacity = 2)
     val playbackEventMessage: SharedFlow<String> = _playbackEventMessage.asSharedFlow()
@@ -491,6 +495,11 @@ class MusicViewModel(
     fun setAppFontSize(size: AppFontSize) {
         _appFontSize.value = size
         repository.setAppFontSize(size)
+    }
+
+    fun setProgressBarStyle(style: ProgressBarStyle) {
+        _progressBarStyle.value = style
+        repository.setProgressBarStyle(style)
     }
 
     fun setQueueSourceIsPlaylist(isPlaylist: Boolean) {

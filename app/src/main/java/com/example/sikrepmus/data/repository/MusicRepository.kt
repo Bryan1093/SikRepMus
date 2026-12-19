@@ -21,13 +21,21 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
-enum class CoverSwipeAnimation(val id: String, val label: String) {
-    DESLIZAR("slide", "Deslizar"),
-    SOBRE_DESLIZAR("overslide", "Sobre-deslizar"),
-    CASCADA("cascade", "Cascada"),
-    CUBO("cube", "Cubo 3D"),
-    ROTAR("rotate", "Rotar"),
-    DESCENSO("drop", "Descenso")
+enum class CoverSwipeAnimation(val id: String, val label: String, val isPro: Boolean = false) {
+    DESCENSO("drop", "Descenso", false),
+    DESLIZAR("slide", "Deslizar", false),
+    SOBRE_DESLIZAR("overslide", "Sobre-deslizar", true),
+    CASCADA("cascade", "Cascada", true),
+    CUBO("cube", "Cubo 3D", true),
+    ROTAR("rotate", "Rotar", true)
+}
+
+enum class ProgressBarStyle(val id: String, val label: String, val isPro: Boolean) {
+    CLASSIC("classic", "Clásica", false),
+    HIFI_BARS("hifi_bars", "Barras Hi-Fi", true),
+    SQUIGGLY("squiggly", "Ondulada", true),
+    NEON_GLOW("neon_glow", "Neón Glow", true),
+    LED_HIFI("led_hifi", "LED Hi-Fi", true)
 }
 
 enum class AppFontSize(val id: String, val label: String, val scale: Float) {
@@ -142,6 +150,15 @@ class MusicRepository(
 
     fun setAppFontSize(size: AppFontSize) {
         settingsPrefs.edit().putString("app_font_size", size.id).apply()
+    }
+
+    fun getProgressBarStyle(): ProgressBarStyle {
+        val id = settingsPrefs.getString("progress_bar_style", ProgressBarStyle.CLASSIC.id)
+        return ProgressBarStyle.entries.find { it.id == id } ?: ProgressBarStyle.CLASSIC
+    }
+
+    fun setProgressBarStyle(style: ProgressBarStyle) {
+        settingsPrefs.edit().putString("progress_bar_style", style.id).apply()
     }
 
     suspend fun updateSongMetadata(
