@@ -33,6 +33,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.rounded.*
@@ -60,6 +62,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Velocity
@@ -1836,8 +1839,11 @@ fun NowPlayingScreen(
 
     if (showCoverSheet) {
         val coverScope = rememberCoroutineScope()
+        val defaultQuery = remember(song.id) {
+            CoverArtManager.buildDefaultQuery(song.title, song.artist)
+        }
         var searchQuery by remember(song.id) {
-            mutableStateOf(CoverArtManager.buildDefaultQuery(song.title, song.artist))
+            mutableStateOf(defaultQuery)
         }
         var isSearching by remember(song.id) { mutableStateOf(false) }
         var candidates by remember(song.id) { mutableStateOf<List<OnlineCoverCandidate>>(emptyList()) }
@@ -1845,6 +1851,22 @@ fun NowPlayingScreen(
         var applyingCoverUrl by remember(song.id) { mutableStateOf<String?>(null) }
         val hasCustom = remember(song.id, coverVersion) {
             CoverArtManager.hasCustomCover(context, song.id)
+        }
+        val runCoverSearch: () -> Unit = {
+            val trimmed = searchQuery.trim()
+            if (trimmed.isNotEmpty() && !isSearching) {
+                val isDefault = trimmed.equals(defaultQuery.trim(), ignoreCase = true)
+                coverScope.launch {
+                    isSearching = true
+                    hasSearched = true
+                    candidates = CoverArtManager.searchOnlineCovers(
+                        query = trimmed,
+                        title = if (isDefault) song.title else "",
+                        artist = if (isDefault) song.artist else ""
+                    )
+                    isSearching = false
+                }
+            }
         }
 
         val galleryLauncher = rememberLauncherForActivityResult(
@@ -1966,21 +1988,21 @@ fun NowPlayingScreen(
                         onValueChange = { searchQuery = it },
                         label = { Text("Buscar portada en internet") },
                         singleLine = true,
+                        trailingIcon = if (searchQuery.isNotEmpty()) {
+                            {
+                                IconButton(onClick = { searchQuery = "" }) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Limpiar")
+                                }
+                            }
+                        } else {
+                            null
+                        },
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { runCoverSearch() }),
                         modifier = Modifier.weight(1f)
                     )
                     FilledTonalButton(
-                        onClick = {
-                            coverScope.launch {
-                                isSearching = true
-                                hasSearched = true
-                                candidates = CoverArtManager.searchOnlineCovers(
-                                    query = searchQuery,
-                                    title = song.title,
-                                    artist = song.artist
-                                )
-                                isSearching = false
-                            }
-                        },
+                        onClick = { runCoverSearch() },
                         enabled = !isSearching && searchQuery.isNotBlank()
                     ) {
                         Icon(Icons.Rounded.Search, contentDescription = "Buscar")

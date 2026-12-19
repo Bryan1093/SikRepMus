@@ -423,14 +423,18 @@ object CoverArtManager {
                 appendUnique(searchRecordings("recording:\"$cleanT\" AND artist:\"$cleanA\"", limit = 15))
             }
 
-            if (combined.size < 6) {
+            if (combined.size < 8) {
+                appendUnique(searchReleaseGroups(trimmed, limit = 15))
+            }
+
+            if (combined.size < 8) {
                 appendUnique(searchCoverArtArchive(trimmed, limit = 20))
             }
 
             if (combined.isEmpty()) {
-                val stripped = cleanAggressive(trimmed)
-                if (stripped.isNotBlank() && !stripped.equals(trimmed, ignoreCase = true)) {
-                    appendUnique(searchRecordings(stripped, limit = 15))
+                val fallback = cleanAggressive(trimmed).ifBlank { trimmed }
+                if (title.isBlank() || !fallback.equals(trimmed, ignoreCase = true)) {
+                    appendUnique(searchRecordings(fallback, limit = 15))
                 }
             }
 
@@ -525,6 +529,34 @@ object CoverArtManager {
                         artist = artist,
                         previewUrl = "https://coverartarchive.org/release/$mbid/front-250",
                         highResUrl = "https://coverartarchive.org/release/$mbid/front-500"
+                    )
+                )
+            }
+            list
+        }.getOrDefault(emptyList())
+    }
+
+    private suspend fun searchReleaseGroups(query: String, limit: Int): List<OnlineCoverCandidate> {
+        throttleMusicBrainz()
+        return runCatching {
+            val encoded = URLEncoder.encode(query, "UTF-8")
+            val url = "https://musicbrainz.org/ws/2/release-group/?query=$encoded&fmt=json&limit=$limit"
+            val body = executeGet(url) ?: return emptyList()
+            val releaseGroups = JSONObject(body).optJSONArray("release-groups") ?: return emptyList()
+            val list = mutableListOf<OnlineCoverCandidate>()
+            for (i in 0 until releaseGroups.length()) {
+                val rg = releaseGroups.optJSONObject(i) ?: continue
+                val mbid = rg.optString("id", "").trim()
+                if (mbid.isEmpty()) continue
+                val title = rg.optString("title", "")
+                val artistCredits = rg.optJSONArray("artist-credit")
+                val artist = artistCredits?.optJSONObject(0)?.optString("name", "") ?: ""
+                list.add(
+                    OnlineCoverCandidate(
+                        title = title,
+                        artist = artist,
+                        previewUrl = "https://coverartarchive.org/release-group/$mbid/front-250",
+                        highResUrl = "https://coverartarchive.org/release-group/$mbid/front-500"
                     )
                 )
             }
