@@ -612,11 +612,17 @@ fun LibraryScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     itemsIndexed(libraryTabs) { index, label ->
-                        val selected = pagerState.currentPage == index
+                        val selected = pagerState.targetPage == index
                         FilterChip(
                             selected = selected,
                             onClick = {
-                                scope.launch { pagerState.animateScrollToPage(index) }
+                                scope.launch {
+                                    if (kotlin.math.abs(index - pagerState.currentPage) <= 1) {
+                                        pagerState.animateScrollToPage(index)
+                                    } else {
+                                        pagerState.scrollToPage(index)
+                                    }
+                                }
                             },
                             label = {
                                 Text(
