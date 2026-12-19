@@ -1,9 +1,12 @@
 package com.example.sikrepmus.ui.theme
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -71,6 +74,9 @@ fun ChristmasAtmosphereOverlay(modifier: Modifier = Modifier) {
         )
     }
 
+    val density = LocalDensity.current
+    val statusBarTopPx = WindowInsets.statusBars.getTop(density).toFloat()
+
     Canvas(modifier = modifier.fillMaxSize()) {
         // 1. Falling Snowflakes
         for (flake in snowflakes) {
@@ -87,8 +93,8 @@ fun ChristmasAtmosphereOverlay(modifier: Modifier = Modifier) {
         // 2. Top Garland Scallops & Twinkling Fairy Lights
         val scallops = 6
         val scallopWidth = size.width / scallops
-        val topY = 4.dp.toPx()
-        val sagY = 24.dp.toPx()
+        val topY = statusBarTopPx + 2.dp.toPx()
+        val sagY = statusBarTopPx + 22.dp.toPx()
 
         val garlandPath = Path()
         for (i in 0 until scallops) {

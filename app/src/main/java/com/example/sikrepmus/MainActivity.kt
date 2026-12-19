@@ -91,8 +91,10 @@ class MainActivity : ComponentActivity() {
             val artworkColors = rememberArtworkColors(activeCoverModel)
             val activeTheme by AppThemeManager.theme.collectAsState()
             val resolvedAccent = AppThemeManager.resolveAccent(activeTheme, artworkColors.accent)
-            val isChristmasTheme = activeTheme == AppVisualTheme.CHRISTMAS && ProManager.isPro.collectAsState().value
             val isPro by ProManager.isPro.collectAsState()
+            val isChristmasTheme = activeTheme == AppVisualTheme.CHRISTMAS &&
+                AppThemeManager.isChristmasSeason() &&
+                isPro
             val appFontSize by viewModel.appFontSize.collectAsState()
             val coverSwipeAnimation by viewModel.coverSwipeAnimation.collectAsState()
             val progressBarStyle by viewModel.progressBarStyle.collectAsState()

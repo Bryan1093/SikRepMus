@@ -200,10 +200,16 @@ fun SettingsScreen(
                         fontSize = 13.sp,
                         modifier = Modifier.padding(top = 2.dp, bottom = 6.dp)
                     )
+                    val availableThemes = remember { AppThemeManager.availableThemes() }
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(AppVisualTheme.entries) { theme ->
+                        items(availableThemes) { theme ->
                             val selected = activeTheme == theme
-                            val locked = theme == AppVisualTheme.CHRISTMAS && !isPro
+                            val locked = theme.isPro && !isPro
+                            val dotColor = if (selected) {
+                                MaterialTheme.colorScheme.onPrimary
+                            } else {
+                                AppThemeManager.resolveAccent(theme, MaterialTheme.colorScheme.primary)
+                            }
                             FilterChip(
                                 selected = selected,
                                 onClick = {
@@ -211,6 +217,13 @@ fun SettingsScreen(
                                 },
                                 label = {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(8.dp)
+                                                .clip(CircleShape)
+                                                .background(dotColor)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
                                         Text(
                                             text = theme.label,
                                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium

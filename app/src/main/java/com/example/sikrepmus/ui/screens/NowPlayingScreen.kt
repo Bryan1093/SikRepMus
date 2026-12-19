@@ -17,6 +17,7 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -647,6 +648,29 @@ fun NowPlayingScreen(
                     Surface(
                         modifier = Modifier
                             .fillMaxSize(if (ringMode != null) 0.66f else 1f)
+                            .pointerInput(song.id) {
+                                val swipeThresholdPx = 56.dp.toPx()
+                                detectHorizontalDragGestures(
+                                    onDragEnd = {
+                                        when {
+                                            dragOffsetX < -swipeThresholdPx -> {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                onNextClick()
+                                            }
+                                            dragOffsetX > swipeThresholdPx -> {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                onPreviousClick()
+                                            }
+                                        }
+                                        dragOffsetX = 0f
+                                    },
+                                    onDragCancel = { dragOffsetX = 0f },
+                                    onHorizontalDrag = { change, dragAmount ->
+                                        change.consume()
+                                        dragOffsetX = (dragOffsetX + dragAmount).coerceIn(-260f, 260f)
+                                    }
+                                )
+                            }
                             .graphicsLayer {
                                 val absX = kotlin.math.abs(animatedOffsetX)
                                 when (effectiveSwipeAnim) {
@@ -698,29 +722,7 @@ fun NowPlayingScreen(
                                 shape = coverShape,
                                 ambientColor = primary,
                                 spotColor = primary
-                            )
-                            .pointerInput(song.id) {
-                                detectHorizontalDragGestures(
-                                    onDragEnd = {
-                                        when {
-                                            dragOffsetX < -140f -> {
-                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                onNextClick()
-                                            }
-                                            dragOffsetX > 140f -> {
-                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                onPreviousClick()
-                                            }
-                                        }
-                                        dragOffsetX = 0f
-                                    },
-                                    onDragCancel = { dragOffsetX = 0f },
-                                    onHorizontalDrag = { change, dragAmount ->
-                                        change.consume()
-                                        dragOffsetX = (dragOffsetX + dragAmount).coerceIn(-260f, 260f)
-                                    }
-                                )
-                            },
+                            ),
                         shape = coverShape,
                         border = BorderStroke(1.dp, HairlineBorder)
                     ) {
@@ -757,10 +759,17 @@ fun NowPlayingScreen(
 
                     if (isChristmasTheme) {
                         SantaHatOverlay(
-                            modifier = Modifier
-                                .size(76.dp)
-                                .align(Alignment.TopStart)
-                                .offset(x = (-14).dp, y = (-22).dp)
+                            modifier = if (ringMode != null) {
+                                Modifier
+                                    .size(54.dp)
+                                    .align(Alignment.TopCenter)
+                                    .offset(x = (-22).dp, y = 26.dp)
+                            } else {
+                                Modifier
+                                    .size(76.dp)
+                                    .align(Alignment.TopStart)
+                                    .offset(x = (-14).dp, y = (-22).dp)
+                            }
                         )
                     }
                 }
@@ -1049,6 +1058,62 @@ fun NowPlayingScreen(
                             style = MonoTabularStyle.copy(fontSize = 11.sp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    }
+                }
+
+                // Translucent Next-Track Pill (adapts to title width, scrolls long names, updates live)
+                val currentQueueIndex = remember(queue, song.id) {
+                    queue.indexOfFirst { it.id == song.id }
+                }
+                val (nextIcon, nextLabel) = when {
+                    repeatMode == Player.REPEAT_MODE_ONE -> {
+                        Icons.Rounded.RepeatOne to "Repetir · ${song.title}"
+                    }
+                    currentQueueIndex >= 0 && currentQueueIndex + 1 < queue.size -> {
+                        val icon = if (isShuffleEnabled) Icons.Rounded.Shuffle else Icons.Rounded.SkipNext
+                        icon to "Siguiente · ${queue[currentQueueIndex + 1].title}"
+                    }
+                    repeatMode == Player.REPEAT_MODE_ALL && queue.isNotEmpty() -> {
+                        Icons.Rounded.Repeat to "Siguiente · ${queue.first().title}"
+                    }
+                    else -> {
+                        Icons.Rounded.QueueMusic to "Fin de la cola"
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.38f),
+                    border = BorderStroke(1.dp, primary.copy(alpha = 0.25f)),
+                    modifier = Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .padding(top = 6.dp)
+                        .widthIn(max = 310.dp)
+                        .clip(RoundedCornerShape(50))
+                        .clickable { showQueueSheet = true }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = nextIcon,
+                            contentDescription = null,
+                            tint = primary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        AnimatedContent(
+                            targetState = nextLabel,
+                            label = "next_track_pill"
+                        ) { labelText ->
+                            Text(
+                                text = labelText,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
+                                maxLines = 1,
+                                modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
+                            )
+                        }
                     }
                 }
             }
