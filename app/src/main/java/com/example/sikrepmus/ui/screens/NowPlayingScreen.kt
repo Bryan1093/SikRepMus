@@ -276,6 +276,15 @@ fun NowPlayingScreen(
     var favoritePresetIds by remember {
         mutableStateOf(VisualPrefs.getFavoritePresetIds(context))
     }
+    var fadeControlsMode by remember {
+        mutableStateOf(VisualPrefs.getFadeControls(context))
+    }
+    var combineGpuWithRing by remember {
+        mutableStateOf(VisualPrefs.getCombineGpuWithRing(context))
+    }
+    var lastGpuPresetId by remember {
+        mutableStateOf(VisualPrefs.getLastGpuPresetId(context))
+    }
     var isImmersiveVisuals by remember { mutableStateOf(false) }
     var showImmersiveLyrics by remember { mutableStateOf(true) }
 
@@ -307,6 +316,21 @@ fun NowPlayingScreen(
     }
 
     val gpuPreset = (visualMode as? ActiveVisualMode.Gpu)?.preset
+    LaunchedEffect(gpuPreset?.id) {
+        val id = gpuPreset?.id ?: return@LaunchedEffect
+        if (id != lastGpuPresetId) {
+            lastGpuPresetId = id
+            VisualPrefs.setLastGpuPresetId(context, id)
+        }
+    }
+    val activeGpuPreset: GpuVisualPreset? = when {
+        gpuPreset != null -> gpuPreset
+        visualMode is ActiveVisualMode.SpectrumRing && combineGpuWithRing && isPro -> {
+            VisualPresetsCatalog.all.find { it.id == lastGpuPresetId && (!it.isPro || isPro) }
+                ?: VisualPresetsCatalog.all.firstOrNull { !it.isPro || isPro }
+        }
+        else -> null
+    }
 
     fun stepVisualPreset(delta: Int) {
         val unlocked = VisualPresetsCatalog.all
@@ -358,9 +382,9 @@ fun NowPlayingScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(if (gpuPreset != null) Color.Transparent else ObsidianBg)
+            .background(if (activeGpuPreset != null) Color.Transparent else ObsidianBg)
             .clickable(
-                enabled = isImmersiveVisuals || gpuPreset != null,
+                enabled = isImmersiveVisuals || activeGpuPreset != null,
                 indication = null,
                 interactionSource = remember { MutableInteractionSource() }
             ) {
@@ -373,9 +397,9 @@ fun NowPlayingScreen(
             }
     ) {
         // Background Layer: OpenGL ES GPU Shaders OR Dynamic Artwork Ambient Gradient
-        if (gpuPreset != null) {
+        if (activeGpuPreset != null) {
             OpenGLMusicVisualizer(
-                preset = gpuPreset,
+                preset = activeGpuPreset,
                 accentColor = artworkColors.accent,
                 isPlaying = isPlaying,
                 showPcmWave = showPcmWave,
@@ -387,11 +411,19 @@ fun NowPlayingScreen(
                         .fillMaxSize()
                         .background(
                             Brush.verticalGradient(
-                                colors = listOf(
-                                    ObsidianBg.copy(alpha = 0.72f),
-                                    ObsidianBg.copy(alpha = 0.48f),
-                                    ObsidianBg.copy(alpha = 0.90f)
-                                )
+                                colors = if (fadeControlsMode) {
+                                    listOf(
+                                        ObsidianBg.copy(alpha = 0.18f),
+                                        ObsidianBg.copy(alpha = 0.06f),
+                                        ObsidianBg.copy(alpha = 0.35f)
+                                    )
+                                } else {
+                                    listOf(
+                                        ObsidianBg.copy(alpha = 0.72f),
+                                        ObsidianBg.copy(alpha = 0.48f),
+                                        ObsidianBg.copy(alpha = 0.90f)
+                                    )
+                                }
                             )
                         )
                 )
@@ -430,12 +462,18 @@ fun NowPlayingScreen(
                 label = "playerSwipeDown"
             )
 
+            val controlsAlpha by animateFloatAsState(
+                targetValue = if (activeGpuPreset != null && fadeControlsMode) 0.42f else 1f,
+                animationSpec = tween(300),
+                label = "fadeControlsAlpha"
+            )
+
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
                         translationY = animatedDragOffset.coerceAtLeast(0f)
-                        alpha = (1f - (animatedDragOffset / 900f)).coerceIn(0.45f, 1f)
+                        alpha = ((1f - (animatedDragOffset / 900f)).coerceIn(0.45f, 1f)) * controlsAlpha
                     }
                     .pointerInput(Unit) {
                         detectVerticalDragGestures(
@@ -2257,6 +2295,17 @@ fun NowPlayingScreen(
                     }
                     item {
                         FilterChip(
+                            selected = fadeControlsMode,
+                            onClick = {
+                                fadeControlsMode = !fadeControlsMode
+                                VisualPrefs.setFadeControls(context, fadeControlsMode)
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            },
+                            label = { Text("Fundido", fontSize = 11.sp) }
+                        )
+                    }
+                    item {
+                        FilterChip(
                             selected = visualMode == ActiveVisualMode.Bars2D,
                             onClick = { visualMode = ActiveVisualMode.Bars2D; showVisualSheet = false },
                             label = { Text("Barras 2D", fontSize = 11.sp) }
@@ -2282,7 +2331,7 @@ fun NowPlayingScreen(
                 if (currentRing != null) {
                     LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.padding(bottom = 10.dp)
+                        modifier = Modifier.padding(bottom = 8.dp)
                     ) {
                         items(EstiloAnillo.entries) { estilo ->
                             FilterChip(
@@ -2295,6 +2344,35 @@ fun NowPlayingScreen(
                                 label = { Text(estilo.etiqueta, fontSize = 11.sp) }
                             )
                         }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text(
+                                text = "Combinar con fondo GPU",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Efecto OpenGL detrás del anillo · Mayor consumo de batería",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = combineGpuWithRing,
+                            onCheckedChange = {
+                                combineGpuWithRing = it
+                                VisualPrefs.setCombineGpuWithRing(context, it)
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                        )
                     }
                 }
 

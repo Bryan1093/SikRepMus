@@ -62,6 +62,9 @@ object VisualPrefs {
     private const val KEY_SHOW_PCM_WAVE = "visual_show_pcm_wave"
     private const val KEY_FAVORITE_PRESETS = "visual_favorite_presets"
     private const val KEY_RING_STYLE = "visual_ring_style"
+    private const val KEY_FADE_CONTROLS = "visual_fade_controls"
+    private const val KEY_COMBINE_GPU_RING = "visual_combine_gpu_ring"
+    private const val KEY_LAST_GPU_PRESET_ID = "visual_last_gpu_preset_id"
 
     fun getAutoChangeMode(context: Context): VisualAutoChangeMode {
         val sp = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -128,6 +131,43 @@ object VisualPrefs {
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_RING_STYLE, style.id)
+            .apply()
+    }
+
+    fun getFadeControls(context: Context): Boolean {
+        val sp = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return sp.getBoolean(KEY_FADE_CONTROLS, false)
+    }
+
+    fun setFadeControls(context: Context, enabled: Boolean) {
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_FADE_CONTROLS, enabled)
+            .apply()
+    }
+
+    fun getCombineGpuWithRing(context: Context): Boolean {
+        val sp = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return sp.getBoolean(KEY_COMBINE_GPU_RING, false)
+    }
+
+    fun setCombineGpuWithRing(context: Context, enabled: Boolean) {
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_COMBINE_GPU_RING, enabled)
+            .apply()
+    }
+
+    fun getLastGpuPresetId(context: Context): String {
+        val sp = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val defaultId = VisualPresetsCatalog.all.first().id
+        return sp.getString(KEY_LAST_GPU_PRESET_ID, defaultId) ?: defaultId
+    }
+
+    fun setLastGpuPresetId(context: Context, id: String) {
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_LAST_GPU_PRESET_ID, id)
             .apply()
     }
 }
