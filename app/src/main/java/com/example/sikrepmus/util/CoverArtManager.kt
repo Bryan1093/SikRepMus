@@ -36,6 +36,7 @@ import java.io.InputStream
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 data class OnlineCoverCandidate(
@@ -52,6 +53,8 @@ object CoverArtManager {
     val coverVersion: StateFlow<Int> = _coverVersion.asStateFlow()
 
     private val noEmbeddedCache = Collections.synchronizedSet(HashSet<Long>())
+    private val folderCoverCache = ConcurrentHashMap<String, String>()
+    private val resolvedCoverCache = ConcurrentHashMap<Long, Any>()
     private var lastMbRequestMs = 0L
 
     private val httpClient: OkHttpClient by lazy {
@@ -79,26 +82,17 @@ object CoverArtManager {
     }
 
     fun getCoverModel(context: Context, song: Song): Any? {
-        val custom = customCoverFile(context, song.id)
-        if (custom.exists() && custom.isFile && custom.length() > 0L) {
-            return custom
-        }
-        val embedded = embeddedCoverCacheFile(context, song.id)
-        if (embedded.exists() && embedded.isFile && embedded.length() > 0L) {
-            return embedded
-        }
-        findFolderCoverFile(song.path)?.let { return it }
-        return song.albumArtUri
+        return resolvedCoverCache[song.id] ?: song.albumArtUri
     }
 
-    fun getCoverSourceLabel(context: Context, song: Song): String = when {
-        hasCustomCover(context, song.id) -> "Portada personalizada"
-        embeddedCoverCacheFile(context, song.id).let { it.exists() && it.length() > 0L } ->
-            "Portada incrustada en el archivo"
-        else -> {
-            val folderFile = findFolderCoverFile(song.path)
-            if (folderFile != null) "Imagen en carpeta (${folderFile.name})"
-            else "Portada del sistema (MediaStore)"
+    fun getCoverSourceLabel(context: Context, song: Song): String {
+        val cached = resolvedCoverCache[song.id]
+        return when {
+            hasCustomCover(context, song.id) -> "Portada personalizada"
+            embeddedCoverCacheFile(context, song.id).let { it.exists() && it.length() > 0L } ->
+                "Portada incrustada en el archivo"
+            cached is File -> "Imagen en carpeta (${cached.name})"
+            else -> "Portada del sistema (MediaStore)"
         }
     }
 
@@ -106,7 +100,14 @@ object CoverArtManager {
         if (songPath.isBlank()) return null
         val audioFile = File(songPath)
         val parent = audioFile.parentFile ?: return null
-        if (!parent.exists() || !parent.isDirectory) return null
+        val parentKey = parent.absolutePath
+        folderCoverCache[parentKey]?.let { cachedPath ->
+            return if (cachedPath.isEmpty()) null else File(cachedPath)
+        }
+        if (!parent.exists() || !parent.isDirectory) {
+            folderCoverCache[parentKey] = ""
+            return null
+        }
         val files = runCatching { parent.listFiles() }.getOrNull() ?: return null
         val priorityNames = listOf(
             "cover.jpg", "cover.jpeg", "cover.png",
@@ -117,10 +118,13 @@ object CoverArtManager {
         )
         for (name in priorityNames) {
             val match = files.firstOrNull { it.isFile && it.length() > 0L && it.name.equals(name, ignoreCase = true) }
-            if (match != null) return match
+            if (match != null) {
+                folderCoverCache[parentKey] = match.absolutePath
+                return match
+            }
         }
         val baseName = audioFile.nameWithoutExtension
-        return files.firstOrNull { f ->
+        val fallback = files.firstOrNull { f ->
             f.isFile && f.length() > 0L && (
                 f.extension.equals("jpg", ignoreCase = true) ||
                     f.extension.equals("jpeg", ignoreCase = true) ||
@@ -130,15 +134,23 @@ object CoverArtManager {
                     f.nameWithoutExtension.equals(baseName, ignoreCase = true)
                 )
         }
+        folderCoverCache[parentKey] = fallback?.absolutePath ?: ""
+        return fallback
     }
 
     suspend fun ensureEmbeddedCoverExtracted(context: Context, song: Song): File? =
         withContext(Dispatchers.IO) {
             val custom = customCoverFile(context, song.id)
-            if (custom.exists() && custom.isFile && custom.length() > 0L) return@withContext custom
+            if (custom.exists() && custom.isFile && custom.length() > 0L) {
+                resolvedCoverCache[song.id] = custom
+                return@withContext custom
+            }
 
             val cached = embeddedCoverCacheFile(context, song.id)
-            if (cached.exists() && cached.isFile && cached.length() > 0L) return@withContext cached
+            if (cached.exists() && cached.isFile && cached.length() > 0L) {
+                resolvedCoverCache[song.id] = cached
+                return@withContext cached
+            }
 
             if (!noEmbeddedCache.contains(song.id)) {
                 val pictureBytes = extractEmbeddedPictureBytes(context, song)
@@ -148,12 +160,17 @@ object CoverArtManager {
                         true
                     }.getOrDefault(false)
                     if (ok && cached.length() > 0L) {
+                        resolvedCoverCache[song.id] = cached
                         return@withContext cached
                     }
                 }
                 noEmbeddedCache.add(song.id)
             }
-            findFolderCoverFile(song.path)
+            val folderCover = findFolderCoverFile(song.path)
+            if (folderCover != null) {
+                resolvedCoverCache[song.id] = folderCover
+            }
+            folderCover
         }
 
     private fun extractEmbeddedPictureBytes(context: Context, song: Song): ByteArray? {
@@ -543,6 +560,7 @@ object CoverArtManager {
         scaled.recycle()
 
         if (ok) {
+            resolvedCoverCache[songId] = outFile
             _coverVersion.value++
         }
         return ok

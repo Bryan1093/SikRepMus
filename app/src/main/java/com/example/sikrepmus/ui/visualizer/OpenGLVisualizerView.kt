@@ -360,23 +360,39 @@ private class VisualizerGLRenderer : GLSurfaceView.Renderer {
         lastFrameNs = System.nanoTime()
 
         programs.clear()
-        compileProgram(ShaderEngine.NEBULA, FRAGMENT_NEBULA)
-        compileProgram(ShaderEngine.TUNNEL, FRAGMENT_TUNNEL)
-        compileProgram(ShaderEngine.SPECTRUM, FRAGMENT_SPECTRUM)
-        compileProgram(ShaderEngine.KALEIDOSCOPE, FRAGMENT_KALEIDOSCOPE)
-        compileProgram(ShaderEngine.AURORA, FRAGMENT_AURORA)
-        compileProgram(ShaderEngine.VORTEX, FRAGMENT_VORTEX)
-        compileProgram(ShaderEngine.PULSE_RINGS, FRAGMENT_PULSE_RINGS)
-        compileProgram(ShaderEngine.SYNTHWAVE, FRAGMENT_SYNTHWAVE)
-        compileProgram(ShaderEngine.STARFIELD, FRAGMENT_STARFIELD)
-        compileProgram(ShaderEngine.FIRE_EQ, FRAGMENT_FIRE_EQ)
-        compileProgram(ShaderEngine.MANDALA, FRAGMENT_MANDALA)
-        compileProgram(ShaderEngine.LIQUID_WAVES, FRAGMENT_LIQUID_WAVES)
-        compileProgram(ShaderEngine.LIGHT_RIBBONS, FRAGMENT_LIGHT_RIBBONS)
-        compileProgram(ShaderEngine.ICE_PLASMA, FRAGMENT_ICE_PLASMA)
-        compileProgram(ShaderEngine.ATOMIC_ORBITS, FRAGMENT_ATOMIC_ORBITS)
-        compileProgram(ShaderEngine.GRAVITY_WATER, FRAGMENT_GRAVITY_WATER)
         motor.crear()
+        getOrCompileProgram(currentPreset.engine)
+    }
+
+    private fun fragmentSourceFor(engine: ShaderEngine): String = when (engine) {
+        ShaderEngine.NEBULA -> FRAGMENT_NEBULA
+        ShaderEngine.TUNNEL -> FRAGMENT_TUNNEL
+        ShaderEngine.SPECTRUM -> FRAGMENT_SPECTRUM
+        ShaderEngine.KALEIDOSCOPE -> FRAGMENT_KALEIDOSCOPE
+        ShaderEngine.AURORA -> FRAGMENT_AURORA
+        ShaderEngine.VORTEX -> FRAGMENT_VORTEX
+        ShaderEngine.PULSE_RINGS -> FRAGMENT_PULSE_RINGS
+        ShaderEngine.SYNTHWAVE -> FRAGMENT_SYNTHWAVE
+        ShaderEngine.STARFIELD -> FRAGMENT_STARFIELD
+        ShaderEngine.FIRE_EQ -> FRAGMENT_FIRE_EQ
+        ShaderEngine.MANDALA -> FRAGMENT_MANDALA
+        ShaderEngine.LIQUID_WAVES -> FRAGMENT_LIQUID_WAVES
+        ShaderEngine.LIGHT_RIBBONS -> FRAGMENT_LIGHT_RIBBONS
+        ShaderEngine.ICE_PLASMA -> FRAGMENT_ICE_PLASMA
+        ShaderEngine.ATOMIC_ORBITS -> FRAGMENT_ATOMIC_ORBITS
+        ShaderEngine.GRAVITY_WATER -> FRAGMENT_GRAVITY_WATER
+    }
+
+    private fun getOrCompileProgram(engine: ShaderEngine): Int {
+        programs[engine]?.let { return it }
+        compileProgram(engine, fragmentSourceFor(engine))
+        programs[engine]?.let { return it }
+        if (engine != ShaderEngine.NEBULA) {
+            programs[ShaderEngine.NEBULA]?.let { return it }
+            compileProgram(ShaderEngine.NEBULA, FRAGMENT_NEBULA)
+            programs[ShaderEngine.NEBULA]?.let { return it }
+        }
+        return 0
     }
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
@@ -422,7 +438,7 @@ private class VisualizerGLRenderer : GLSurfaceView.Renderer {
 
         animTime += dt * preset.speed * (if (playing) 0.85f + smoothBass * 1.25f else 0.25f)
 
-        val program = programs[preset.engine] ?: programs[ShaderEngine.NEBULA] ?: return
+        val program = getOrCompileProgram(preset.engine).takeIf { it != 0 } ?: return
         if (preset.id != lastDrawnPresetId) {
             if (lastDrawnPresetId != null) {
                 presetTransitionTimer = 0.8f
