@@ -2258,7 +2258,13 @@ fun NowPlayingScreen(
                     modifier = Modifier.padding(bottom = 10.dp)
                 )
 
-                // Quick 2D, Spectrum Ring, PCM Wave & Off options
+                // Modo (exclusive modes: Spectrum Ring / 2D Bars / 2D Wave / Off)
+                Text(
+                    text = "Modo",
+                    style = MonoTabularStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 6.dp)
+                )
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.padding(bottom = 8.dp)
@@ -2271,6 +2277,12 @@ fun NowPlayingScreen(
                                 if (!isPro) {
                                     showVisualSheet = false
                                     onRequirePro()
+                                } else if (ringActive) {
+                                    val fallbackPreset = VisualPresetsCatalog.all
+                                        .find { it.id == lastGpuPresetId && (!it.isPro || isPro) }
+                                        ?: VisualPresetsCatalog.all.firstOrNull { !it.isPro || isPro }
+                                    visualMode = fallbackPreset?.let { ActiveVisualMode.Gpu(it) } ?: ActiveVisualMode.Off
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 } else {
                                     visualMode = ActiveVisualMode.SpectrumRing(VisualPrefs.getRingStyle(context))
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -2280,28 +2292,6 @@ fun NowPlayingScreen(
                                 { Icon(Icons.Rounded.Lock, contentDescription = "Pro", modifier = Modifier.size(13.dp)) }
                             } else null,
                             label = { Text("Anillo de espectro", fontSize = 11.sp) }
-                        )
-                    }
-                    item {
-                        FilterChip(
-                            selected = showPcmWave,
-                            onClick = {
-                                showPcmWave = !showPcmWave
-                                VisualPrefs.setShowPcmWave(context, showPcmWave)
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            },
-                            label = { Text("Onda PCM", fontSize = 11.sp) }
-                        )
-                    }
-                    item {
-                        FilterChip(
-                            selected = fadeControlsMode,
-                            onClick = {
-                                fadeControlsMode = !fadeControlsMode
-                                VisualPrefs.setFadeControls(context, fadeControlsMode)
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            },
-                            label = { Text("Fundido", fontSize = 11.sp) }
                         )
                     }
                     item {
@@ -2372,6 +2362,41 @@ fun NowPlayingScreen(
                                 VisualPrefs.setCombineGpuWithRing(context, it)
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             }
+                        )
+                    }
+                }
+
+                // Opciones (overlay toggles: PCM Wave / Fade)
+                Text(
+                    text = "Opciones",
+                    style = MonoTabularStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 6.dp)
+                )
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(bottom = 10.dp)
+                ) {
+                    item {
+                        FilterChip(
+                            selected = showPcmWave,
+                            onClick = {
+                                showPcmWave = !showPcmWave
+                                VisualPrefs.setShowPcmWave(context, showPcmWave)
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            },
+                            label = { Text("Onda PCM", fontSize = 11.sp) }
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = fadeControlsMode,
+                            onClick = {
+                                fadeControlsMode = !fadeControlsMode
+                                VisualPrefs.setFadeControls(context, fadeControlsMode)
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            },
+                            label = { Text("Fundido", fontSize = 11.sp) }
                         )
                     }
                 }
