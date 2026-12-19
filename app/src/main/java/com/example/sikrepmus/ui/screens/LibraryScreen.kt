@@ -66,7 +66,8 @@ private val libraryTabs = listOf(
     "Carpetas",
     "Géneros",
     "Favoritos",
-    "Recientes"
+    "Recientes",
+    "Pistas largas"
 )
 
 @Composable
@@ -108,7 +109,8 @@ fun LibraryScreen(
     onAddMultipleToPlaylist: (List<Song>) -> Unit = {},
     onFavoriteMultiple: (List<Song>) -> Unit = {},
     onDeleteMultiple: (List<Song>) -> Unit = {},
-    onQueueSourceChanged: (Boolean) -> Unit = {}
+    onQueueSourceChanged: (Boolean) -> Unit = {},
+    hideLongTracksFromMain: Boolean = false
 ) {
     var currentSubScreen by remember(initialSubScreen) { mutableStateOf(initialSubScreen) }
     var filterType by remember(initialFilterType) { mutableStateOf(initialFilterType) }
@@ -645,39 +647,45 @@ fun LibraryScreen(
                     modifier = Modifier.weight(1f).fillMaxWidth()
                 ) { page ->
                     when (page) {
-                        0 -> MusicListScreen(
-                            songs = displayedSongs,
-                            currentSong = currentSong,
-                            isPlaying = isPlaying,
-                            showTopBar = false,
-                            showMiniPlayer = false,
-                            showPlaybackHeader = true,
-                            isChristmasTheme = isChristmasTheme,
-                            onSongClick = {
-                                onQueueSourceChanged(false)
-                                onPlayPlaylistSong(displayedSongs, it)
-                            },
-                            onPlayAll = {
-                                onQueueSourceChanged(false)
-                                onPlayListInOrder(displayedSongs)
-                            },
-                            onShuffleAll = {
-                                onQueueSourceChanged(false)
-                                onShuffleList(displayedSongs)
-                            },
-                            onSongInfoClick = onSongInfoClick,
-                            onToggleFavorite = onToggleFavorite,
-                            onPlayNext = onPlayNext,
-                            onAddToQueue = onAddToQueue,
-                            onAddToPlaylist = onAddToPlaylist,
-                            onDeleteSong = onDeleteSong,
-                            onPlaySelected = onPlayListInOrder,
-                            onShuffleSelected = onShuffleList,
-                            onAddMultipleToPlaylist = onAddMultipleToPlaylist,
-                            onFavoriteSelected = onFavoriteMultiple,
-                            onDeleteSelected = onDeleteMultiple,
-                            onSelectionModeChanged = { isChildSelecting = it }
-                        )
+                        0 -> {
+                            val mainTabSongs = remember(displayedSongs, hideLongTracksFromMain) {
+                                if (!hideLongTracksFromMain) displayedSongs
+                                else displayedSongs.filter { it.duration < 15L * 60L * 1000L }
+                            }
+                            MusicListScreen(
+                                songs = mainTabSongs,
+                                currentSong = currentSong,
+                                isPlaying = isPlaying,
+                                showTopBar = false,
+                                showMiniPlayer = false,
+                                showPlaybackHeader = true,
+                                isChristmasTheme = isChristmasTheme,
+                                onSongClick = {
+                                    onQueueSourceChanged(false)
+                                    onPlayPlaylistSong(mainTabSongs, it)
+                                },
+                                onPlayAll = {
+                                    onQueueSourceChanged(false)
+                                    onPlayListInOrder(mainTabSongs)
+                                },
+                                onShuffleAll = {
+                                    onQueueSourceChanged(false)
+                                    onShuffleList(mainTabSongs)
+                                },
+                                onSongInfoClick = onSongInfoClick,
+                                onToggleFavorite = onToggleFavorite,
+                                onPlayNext = onPlayNext,
+                                onAddToQueue = onAddToQueue,
+                                onAddToPlaylist = onAddToPlaylist,
+                                onDeleteSong = onDeleteSong,
+                                onPlaySelected = onPlayListInOrder,
+                                onShuffleSelected = onShuffleList,
+                                onAddMultipleToPlaylist = onAddMultipleToPlaylist,
+                                onFavoriteSelected = onFavoriteMultiple,
+                                onDeleteSelected = onDeleteMultiple,
+                                onSelectionModeChanged = { isChildSelecting = it }
+                            )
+                        }
                         1 -> PlaylistsTabContent(
                             playlists = playlists,
                             onCreateClick = { showNewPlaylistDialog = true },
@@ -849,6 +857,46 @@ fun LibraryScreen(
                                 onSongClick = { onPlayPlaylistSong(recentSongs, it) },
                                 onPlayAll = { onPlayListInOrder(recentSongs) },
                                 onShuffleAll = { onShuffleList(recentSongs) },
+                                onSongInfoClick = onSongInfoClick,
+                                onToggleFavorite = onToggleFavorite,
+                                onPlayNext = onPlayNext,
+                                onAddToQueue = onAddToQueue,
+                                onAddToPlaylist = onAddToPlaylist,
+                                onDeleteSong = onDeleteSong,
+                                onPlaySelected = onPlayListInOrder,
+                                onShuffleSelected = onShuffleList,
+                                onAddMultipleToPlaylist = onAddMultipleToPlaylist,
+                                onFavoriteSelected = onFavoriteMultiple,
+                                onDeleteSelected = onDeleteMultiple,
+                                onSelectionModeChanged = { isChildSelecting = it }
+                            )
+                        }
+                        8 -> {
+                            val longTracks = remember(displayedSongs) {
+                                displayedSongs
+                                    .filter { it.duration >= 15L * 60L * 1000L }
+                                    .sortedByDescending { it.duration }
+                            }
+                            MusicListScreen(
+                                songs = longTracks,
+                                currentSong = currentSong,
+                                isPlaying = isPlaying,
+                                showTopBar = false,
+                                showMiniPlayer = false,
+                                showPlaybackHeader = true,
+                                isChristmasTheme = isChristmasTheme,
+                                onSongClick = {
+                                    onQueueSourceChanged(false)
+                                    onPlayPlaylistSong(longTracks, it)
+                                },
+                                onPlayAll = {
+                                    onQueueSourceChanged(false)
+                                    onPlayListInOrder(longTracks)
+                                },
+                                onShuffleAll = {
+                                    onQueueSourceChanged(false)
+                                    onShuffleList(longTracks)
+                                },
                                 onSongInfoClick = onSongInfoClick,
                                 onToggleFavorite = onToggleFavorite,
                                 onPlayNext = onPlayNext,

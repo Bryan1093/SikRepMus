@@ -499,7 +499,7 @@ fun SettingsScreen(
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Text(
-                                    text = "Evita que podcasts, grabaciones o mixes largos aparezcan en tu música.",
+                                    text = "Las quita de la lista general de Canciones, pero siempre quedan en la pestaña Pistas largas.",
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontSize = 11.sp
                                 )

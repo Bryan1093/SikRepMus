@@ -114,6 +114,7 @@ class MainActivity : ComponentActivity() {
                 val favoriteArtists by viewModel.favoriteArtists.collectAsState()
                 val favoriteAlbums by viewModel.favoriteAlbums.collectAsState()
                 val openPlayerOnSelect by viewModel.openPlayerOnSelect.collectAsState()
+                val hideLongTracks by viewModel.hideLongTracks.collectAsState()
                 val isPlaying by viewModel.isPlaying
                 val currentPosition by viewModel.currentPosition
                 val totalDuration by viewModel.totalDuration
@@ -486,7 +487,8 @@ class MainActivity : ComponentActivity() {
                                     onDeleteMultiple = { list ->
                                         list.firstOrNull()?.let { requestDeleteSong(it) }
                                     },
-                                    onQueueSourceChanged = { viewModel.setQueueSourceIsPlaylist(it) }
+                                    onQueueSourceChanged = { viewModel.setQueueSourceIsPlaylist(it) },
+                                    hideLongTracksFromMain = hideLongTracks
                                 )
                                 1 -> EqualizerScreen(onRequirePro = { showProUpgrade = true })
                                 2 -> SearchScreen(

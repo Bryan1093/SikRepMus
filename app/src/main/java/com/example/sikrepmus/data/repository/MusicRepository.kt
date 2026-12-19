@@ -279,7 +279,15 @@ class MusicRepository(
         }
         val projection = projectionList.toTypedArray()
 
-        val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0"
+        val selection = buildString {
+            append("${MediaStore.Audio.Media.IS_MUSIC} != 0")
+            append(" AND ${MediaStore.Audio.Media.IS_RINGTONE} == 0")
+            append(" AND ${MediaStore.Audio.Media.IS_NOTIFICATION} == 0")
+            append(" AND ${MediaStore.Audio.Media.IS_ALARM} == 0")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                append(" AND ${MediaStore.Audio.Media.IS_RECORDING} == 0")
+            }
+        }
 
         context.contentResolver.query(
             collection,
@@ -308,6 +316,7 @@ class MusicRepository(
 
             while (cursor.moveToNext()) {
                 val path = cursor.getString(dataColumn) ?: ""
+                if (isVoiceOrSystemRecording(path)) continue
                 val parentDir = java.io.File(path).parent ?: ""
                 val excluded = getExcludedFolders()
                 if (excluded.contains(parentDir)) continue
@@ -326,7 +335,6 @@ class MusicRepository(
                 val duration = cursor.getLong(durationColumn)
                 val minDurationMs = getMinDurationSec() * 1000L
                 if (minDurationMs > 0L && (duration <= 0L || duration < minDurationMs)) continue
-                if (getHideLongTracks() && duration > 15L * 60L * 1000L) continue
                 val albumId = cursor.getLong(albumIdColumn)
                 val dateAdded = cursor.getLong(dateAddedColumn)
                 val trackNumber = if (trackColumn >= 0) cursor.getInt(trackColumn) else 0
@@ -382,6 +390,31 @@ class MusicRepository(
                 songDao.deleteSongsByIds(chunk)
             }
         }
+    }
+
+    private fun isVoiceOrSystemRecording(path: String): Boolean {
+        val p = path.lowercase()
+        if (p.endsWith(".amr") || p.endsWith(".3gp") || p.endsWith(".awb") || p.endsWith(".qcp")) {
+            return true
+        }
+        if (p.endsWith(".opus") && (p.contains("whatsapp") || p.contains("voice") || p.contains("ptt-"))) {
+            return true
+        }
+        val blockedFolders = listOf(
+            "whatsapp voice notes",
+            "whatsapp audio",
+            "sound_recorder",
+            "voice_recorder",
+            "voicerecorder",
+            "callrecordings",
+            "call_rec",
+            "/call/",
+            "/recordings/",
+            "/ringtones/",
+            "/notifications/",
+            "/alarms/"
+        )
+        return blockedFolders.any { p.contains(it) }
     }
 
     private fun SongEntity.toDomain(): Song {
