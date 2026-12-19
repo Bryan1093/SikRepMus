@@ -190,6 +190,7 @@ class MusicViewModel(
                     if (isPlayingNow) {
                         startProgressTracker()
                     } else {
+                        progressTrackerJob?.cancel()
                         persistCurrentPlayback()
                     }
                 }
@@ -233,7 +234,17 @@ class MusicViewModel(
                 }
             })
             // Sync initial state
-            repeatMode.intValue = mediaController?.repeatMode ?: Player.REPEAT_MODE_OFF
+            val ctrl = mediaController
+            if (ctrl != null) {
+                repeatMode.intValue = ctrl.repeatMode
+                val playingNow = ctrl.isPlaying
+                isPlaying.value = playingNow
+                if (playingNow) {
+                    currentPosition.longValue = ctrl.currentPosition.coerceAtLeast(0L)
+                    updateDuration()
+                    startProgressTracker()
+                }
+            }
             tryRestorePlayback()
         }, MoreExecutors.directExecutor())
 
@@ -260,6 +271,11 @@ class MusicViewModel(
                 currentSong.value = it
                 currentPosition.longValue = controller.currentPosition.coerceAtLeast(0L)
                 updateDuration()
+            }
+            val playingNow = controller.isPlaying
+            isPlaying.value = playingNow
+            if (playingNow) {
+                startProgressTracker()
             }
             return
         }
@@ -301,8 +317,11 @@ class MusicViewModel(
         }
     }
 
+    private var progressTrackerJob: Job? = null
+
     private fun startProgressTracker() {
-        viewModelScope.launch {
+        progressTrackerJob?.cancel()
+        progressTrackerJob = viewModelScope.launch {
             var tick = 0
             while (isPlaying.value) {
                 currentPosition.longValue = mediaController?.currentPosition?.coerceAtLeast(0L) ?: 0L
